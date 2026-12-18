@@ -14,6 +14,7 @@ import {
   type GameState,
 } from './game/game';
 import { animateRender, snapshotCards, type Move } from './fx';
+import { stockDrawEndsRound, suggestMove } from './game/hint';
 import { classifyMeld, findMelds } from './game/melds';
 
 const HUMAN = 0;
@@ -161,7 +162,7 @@ function showHint(): void {
       .filter((c) => ids.includes(c.id))
       .map(cardLabel)
       .join(' ');
-  const action = botNextAction(state);
+  const action = suggestMove(state);
   hint = action;
   switch (action.type) {
     case 'drawStock':
@@ -170,6 +171,7 @@ function showHint(): void {
     case 'drawDiscard': {
       const top = state.discard[state.discard.length - 1];
       note = `Hint: take the ${top ? cardLabel(top) : 'top card'} from the discard pile.`;
+      if (stockDrawEndsRound(state)) note += ' Drawing from the stock would end the round.';
       break;
     }
     case 'meld':
@@ -213,7 +215,7 @@ function sortedHand(): Card[] {
 
 function cardHtml(
   card: Card,
-  opts: { tag?: 'button' | 'div'; cls?: string; attrs?: string; fx?: boolean } = {},
+  opts: { tag?: 'button' | 'div'; cls?: string; attrs?: string; fx?: boolean; label?: string } = {},
 ): string {
   const tag = opts.tag ?? 'div';
   const red = card.suit === 'H' || card.suit === 'D' ? ' red' : '';
@@ -221,7 +223,7 @@ function cardHtml(
   const suit = SUIT_SYMBOLS[card.suit];
   return (
     `<${tag} class="card${red} ${opts.cls ?? ''}" ${opts.fx === false ? '' : `data-cid="${card.id}"`} ` +
-    `${opts.attrs ?? ''} aria-label="${rank}${suit}">` +
+    `${opts.attrs ?? ''} aria-label="${rank}${suit}${opts.label ?? ''}">` +
     `<span class="corner"><span class="rank">${rank}</span><span class="pip">${suit}</span></span>` +
     `<span class="center">${suit}</span></${tag}>`
   );
@@ -266,6 +268,11 @@ function renderHand(): string {
             return cardHtml(card, {
               tag: 'button',
               cls,
+              label: inMeld.has(card.id)
+                ? ', part of a meld you can make'
+                : fitsTable.has(card.id)
+                  ? ', fits a meld on the table'
+                  : '',
               attrs: `data-act="card" data-id="${card.id}" ${canSelect ? '' : 'disabled'}`,
             });
           })
@@ -381,6 +388,7 @@ function render(): void {
   const botCount = state.hands[BOT].length;
 
   const before = hasRendered ? snapshotCards(root) : null;
+  const tableScroll = root.querySelector('.table')?.scrollTop ?? 0;
   const move = lastMove;
   lastMove = null;
 
@@ -434,6 +442,8 @@ function render(): void {
     ${renderOverlay()}
   `;
 
+  const table = root.querySelector('.table');
+  if (table) table.scrollTop = tableScroll;
   if (before) animateRender(root, before, move, BOT);
   hasRendered = true;
 }
@@ -450,6 +460,7 @@ root.addEventListener('click', (event) => {
       const id = el.dataset.id as string;
       if (selected.has(id)) selected.delete(id);
       else selected.add(id);
+      if (hint) note = '';
       hint = null;
       render();
       break;

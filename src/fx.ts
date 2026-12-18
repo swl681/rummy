@@ -6,7 +6,7 @@
  * compared with their positions after it (animateRender). A card that moved
  * is flown from its old place to its new one as a copy in a fixed layer above
  * the board, so it is never clipped by a scrolling area; the real card is
- * hidden until the copy lands.
+ * transparent until the copy lands.
  */
 
 import type { Action, PlayerIndex } from './game/game';
@@ -33,6 +33,8 @@ export interface Snapshot {
   nodes: Map<string, HTMLElement>;
   stock: Box | null;
   topDiscardId: string | null;
+  /** Cards on the table that were scrolled out of view. */
+  clipped: Set<string>;
 }
 
 const DURATION_MS = 320;
@@ -67,13 +69,25 @@ function botBox(root: HTMLElement): Box | null {
   return { left: Math.max(cards.left, cards.left + cards.width - 20), top: cards.top, width: 20, height: 28 };
 }
 
+/** Says whether a card inside the scrolling table area is scrolled out of view. */
+function isClipped(el: HTMLElement, b: Box): boolean {
+  const table = box(el.closest('.table'));
+  if (!table) return false;
+  const middle = b.top + b.height / 2;
+  return middle < table.top || middle > table.top + table.height;
+}
+
 export function snapshotCards(root: HTMLElement): Snapshot {
   const rects = new Map<string, Box>();
   const nodes = new Map<string, HTMLElement>();
+  const clipped = new Set<string>();
   for (const el of root.querySelectorAll<HTMLElement>('[data-cid]')) {
     const id = el.dataset.cid as string;
     const b = box(el);
-    if (b) rects.set(id, b);
+    if (b) {
+      rects.set(id, b);
+      if (isClipped(el, b)) clipped.add(id);
+    }
     nodes.set(id, el);
   }
   const top = root.querySelector<HTMLElement>('[data-act="discard-pile"] [data-cid]');
@@ -82,6 +96,7 @@ export function snapshotCards(root: HTMLElement): Snapshot {
     nodes,
     stock: box(root.querySelector('[data-act="stock"] .card')),
     topDiscardId: top?.dataset.cid ?? null,
+    clipped,
   };
 }
 
@@ -92,7 +107,8 @@ function copyOf(el: HTMLElement): HTMLElement {
   copy.removeAttribute('data-cid');
   copy.removeAttribute('data-act');
   copy.removeAttribute('data-id');
-  copy.style.visibility = '';
+  copy.setAttribute('tabindex', '-1');
+  copy.style.opacity = '';
   return copy;
 }
 
@@ -161,7 +177,8 @@ export function animateRender(root: HTMLElement, before: Snapshot, move: Move, b
   for (const el of root.querySelectorAll<HTMLElement>('[data-cid]')) {
     const id = el.dataset.cid as string;
     const to = box(el);
-    if (!to) continue;
+    // Cards scrolled out of view on the table are left alone.
+    if (!to || isClipped(el, to) || before.clipped.has(id)) continue;
     let from = before.rects.get(id) ?? null;
     let delay = 0;
 
@@ -187,13 +204,14 @@ export function animateRender(root: HTMLElement, before: Snapshot, move: Move, b
       fx.append(under);
     }
 
-    el.style.visibility = 'hidden';
+    // Transparent, not hidden, so a tap on the card still lands during the flight.
+    el.style.opacity = '0';
     fly(copyOf(el), to, from, to, {
       delay,
       appear: move.type === 'deal',
       done: () => {
         under?.remove();
-        el.style.visibility = '';
+        el.style.opacity = '';
       },
     });
   }
