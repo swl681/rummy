@@ -11,6 +11,7 @@ import {
   RuleError,
   type GameState,
 } from './game';
+import { stockDrawEndsRound, suggestMove } from './hint';
 import { classifyMeld, findMelds, findMeldsWith } from './melds';
 
 /** Small seeded generator (mulberry32) so tests are repeatable. */
@@ -422,5 +423,39 @@ describe('isGameState', () => {
     bad.push(s); // three arbitrary cards are not a set
 
     for (const value of bad) expect(isGameState(value)).toBe(false);
+  });
+});
+
+describe('hints', () => {
+  it('suggests the same move the bot would make', () => {
+    const state = playState(cards('7H', '7S', '7D', 'KC', '2D'));
+    expect(suggestMove(state)).toEqual(botNextAction(state));
+  });
+
+  it('never suggests a stock draw that would end the round', () => {
+    const state = newGame(seeded(5));
+    state.discard = [...state.discard, ...state.stock];
+    state.stock = [];
+    state.recycles = MAX_RECYCLES;
+    expect(stockDrawEndsRound(state)).toBe(true);
+    expect(botNextAction(state)).toEqual({ type: 'drawStock' });
+    expect(suggestMove(state)).toEqual({ type: 'drawDiscard' });
+  });
+
+  it('still suggests a stock draw that only reshuffles', () => {
+    const state = newGame(seeded(5));
+    state.discard = [...state.discard, ...state.stock];
+    state.stock = [];
+    expect(stockDrawEndsRound(state)).toBe(false);
+    expect(suggestMove(state).type).toBe(botNextAction(state).type);
+  });
+
+  it('only ever suggests legal moves over whole games', () => {
+    const rng = seeded(77);
+    let state = newGame(rng);
+    for (let i = 0; i < 3000 && state.phase !== 'gameOver'; i++) {
+      state = state.phase === 'roundOver' ? nextRound(state, rng) : applyAction(state, suggestMove(state), rng);
+    }
+    expect(state.phase).toBe('gameOver');
   });
 });

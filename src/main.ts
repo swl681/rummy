@@ -13,7 +13,9 @@ import {
   type Action,
   type GameState,
 } from './game/game';
-import { classifyMeld } from './game/melds';
+import { animateRender, snapshotCards, type Move } from './fx';
+import { stockDrawEndsRound, suggestMove } from './game/hint';
+import { classifyMeld, findMelds } from './game/melds';
 
 const HUMAN = 0;
 const BOT = 1;
@@ -33,6 +35,11 @@ let note = '';
 let newCardId: string | null = null;
 let showRules = false;
 let confirmNewGame = false;
+/** The move suggested by the Hint button, until the player acts. */
+let hint: Action | null = null;
+/** What caused the next render, so it can be animated. */
+let lastMove: Move = null;
+let hasRendered = false;
 let botTimer: number | null = null;
 
 // ---------- persistence ----------
@@ -88,6 +95,8 @@ function humanAct(action: Action): void {
     }
     if (action.type === 'discard') newCardId = null;
     selected = new Set();
+    hint = null;
+    lastMove = { actor: HUMAN, type: action.type };
     commit(next);
   } catch (error) {
     if (!(error instanceof RuleError)) throw error;
@@ -132,6 +141,7 @@ function scheduleBot(): void {
       const text = describeBotAction(action, state);
       const next = applyAction(state, action);
       note = text;
+      lastMove = { actor: BOT, type: action.type };
       commit(next);
     } catch (error) {
       // Should not happen. Deal a fresh game so the player is never left stuck.
@@ -143,6 +153,43 @@ function scheduleBot(): void {
   }, BOT_DELAY_MS);
 }
 
+/** Suggests a move for the human and selects the cards it involves. */
+function showHint(): void {
+  if (!humanCanAct()) return;
+  const hand = state.hands[HUMAN];
+  const labels = (ids: string[]) =>
+    hand
+      .filter((c) => ids.includes(c.id))
+      .map(cardLabel)
+      .join(' ');
+  const action = suggestMove(state);
+  hint = action;
+  switch (action.type) {
+    case 'drawStock':
+      note = 'Hint: draw from the stock.';
+      break;
+    case 'drawDiscard': {
+      const top = state.discard[state.discard.length - 1];
+      note = `Hint: take the ${top ? cardLabel(top) : 'top card'} from the discard pile.`;
+      if (stockDrawEndsRound(state)) note += ' Drawing from the stock would end the round.';
+      break;
+    }
+    case 'meld':
+      selected = new Set(action.cardIds);
+      note = `Hint: meld ${labels(action.cardIds)}.`;
+      break;
+    case 'layOff':
+      selected = new Set(action.cardIds);
+      note = `Hint: lay off the ${labels(action.cardIds)} on the highlighted meld.`;
+      break;
+    case 'discard':
+      selected = new Set([action.cardId]);
+      note = `Hint: discard the ${labels([action.cardId])}.`;
+      break;
+  }
+  render();
+}
+
 function startNewGame(): void {
   if (botTimer !== null) {
     window.clearTimeout(botTimer);
@@ -151,7 +198,9 @@ function startNewGame(): void {
   selected = new Set();
   newCardId = null;
   note = '';
+  hint = null;
   confirmNewGame = false;
+  lastMove = { type: 'deal' };
   commit(newGame());
 }
 
@@ -164,13 +213,17 @@ function sortedHand(): Card[] {
   );
 }
 
-function cardHtml(card: Card, opts: { tag?: 'button' | 'div'; cls?: string; attrs?: string } = {}): string {
+function cardHtml(
+  card: Card,
+  opts: { tag?: 'button' | 'div'; cls?: string; attrs?: string; fx?: boolean; label?: string } = {},
+): string {
   const tag = opts.tag ?? 'div';
   const red = card.suit === 'H' || card.suit === 'D' ? ' red' : '';
   const rank = rankLabel(card.rank);
   const suit = SUIT_SYMBOLS[card.suit];
   return (
-    `<${tag} class="card${red} ${opts.cls ?? ''}" ${opts.attrs ?? ''} aria-label="${rank}${suit}">` +
+    `<${tag} class="card${red} ${opts.cls ?? ''}" ${opts.fx === false ? '' : `data-cid="${card.id}"`} ` +
+    `${opts.attrs ?? ''} aria-label="${rank}${suit}${opts.label ?? ''}">` +
     `<span class="corner"><span class="rank">${rank}</span><span class="pip">${suit}</span></span>` +
     `<span class="center">${suit}</span></${tag}>`
   );
@@ -193,6 +246,11 @@ function statusText(): string {
 function renderHand(): string {
   const hand = sortedHand();
   const canSelect = humanCanAct() && state.phase === 'play';
+  // Mark cards that already form a meld, and cards that fit a meld on the table.
+  const inMeld = new Set(findMelds(hand).flat().map((c) => c.id));
+  const fitsTable = new Set(
+    hand.filter((c) => state.melds.some((meld) => canLayOff(meld, [c]))).map((c) => c.id),
+  );
   // Up to 6 cards fit in one row on a narrow phone; more are split over two rows.
   const perRow = hand.length > 6 ? Math.ceil(hand.length / 2) : hand.length;
   const rows = [hand.slice(0, perRow), hand.slice(perRow)].filter((row) => row.length > 0);
@@ -205,10 +263,16 @@ function renderHand(): string {
               'hand-card',
               selected.has(card.id) ? 'selected' : '',
               card.id === newCardId ? 'new' : '',
+              inMeld.has(card.id) ? 'in-meld' : fitsTable.has(card.id) ? 'fits-table' : '',
             ].join(' ');
             return cardHtml(card, {
               tag: 'button',
               cls,
+              label: inMeld.has(card.id)
+                ? ', part of a meld you can make'
+                : fitsTable.has(card.id)
+                  ? ', fits a meld on the table'
+                  : '',
               attrs: `data-act="card" data-id="${card.id}" ${canSelect ? '' : 'disabled'}`,
             });
           })
@@ -226,9 +290,10 @@ function renderMelds(): string {
   return state.melds
     .map((meld, i) => {
       const target = playing && canLayOff(meld, picked);
+      const hinted = target && hint?.type === 'layOff' && hint.meldIndex === i;
       const owner = meld.owner === HUMAN ? 'You' : 'Bot';
       return (
-        `<button class="meld${target ? ' target' : ''}" data-act="table-meld" data-i="${i}" ` +
+        `<button class="meld${target ? ' target' : ''}${hinted ? ' hinted' : ''}" data-act="table-meld" data-i="${i}" ` +
         `${target ? '' : 'disabled'} aria-label="${owner}: ${meld.cards.map(cardLabel).join(' ')}">` +
         `<span class="meld-owner">${owner}</span>` +
         `<span class="meld-cards">${meld.cards.map((c) => cardHtml(c, { cls: 'small' })).join('')}</span>` +
@@ -250,6 +315,8 @@ function renderOverlay(): string {
               A <b>run</b> is 3 or more cards in a row in one suit. Aces are low.</li>
             <li>Tap <b>Meld</b> to put a selected set or run on the table.</li>
             <li>To lay off, select cards that extend a meld on the table, then tap that meld.</li>
+            <li>A green bar under a card means it is in a meld you can make now. A blue bar
+              means it fits a meld on the table. <b>Hint</b> suggests a move.</li>
             <li>Select one card and tap <b>Discard</b> to end your turn. You cannot discard
               a card you just took from the discard pile.</li>
             <li>Empty your hand to win the round. You score the value of the cards the bot
@@ -294,7 +361,7 @@ function renderOverlay(): string {
   const botCards =
     botHand.length > 0
       ? `<p class="label">Bot was holding (${handValue(botHand)} points)</p>
-         <div class="reveal">${botHand.map((c) => cardHtml(c, { cls: 'small' })).join('')}</div>`
+         <div class="reveal">${botHand.map((c) => cardHtml(c, { cls: 'small', fx: false })).join('')}</div>`
       : '';
   return `
     <div class="overlay">
@@ -320,6 +387,11 @@ function render(): void {
   const canDrop = playing && onlyPicked !== undefined && canDiscard(state, onlyPicked.id);
   const botCount = state.hands[BOT].length;
 
+  const before = hasRendered ? snapshotCards(root) : null;
+  const tableScroll = root.querySelector('.table')?.scrollTop ?? 0;
+  const move = lastMove;
+  lastMove = null;
+
   root.innerHTML = `
     <header class="topbar">
       <div class="scores">
@@ -341,12 +413,12 @@ function render(): void {
     <section class="table">${renderMelds()}</section>
 
     <section class="piles">
-      <button class="pile${drawing ? ' pulse' : ''}" data-act="stock" ${drawing ? '' : 'disabled'}
+      <button class="pile${drawing ? ' pulse' : ''}${hint?.type === 'drawStock' ? ' hinted' : ''}" data-act="stock" ${drawing ? '' : 'disabled'}
         aria-label="Stock, ${state.stock.length} cards">
         <span class="card back"></span>
         <span class="pile-label">Stock · ${state.stock.length}</span>
       </button>
-      <button class="pile${drawing && top ? ' pulse' : ''}${canDrop ? ' drop' : ''}" data-act="discard-pile"
+      <button class="pile${drawing && top ? ' pulse' : ''}${canDrop ? ' drop' : ''}${hint?.type === 'drawDiscard' ? ' hinted' : ''}" data-act="discard-pile"
         ${(drawing && top) || canDrop ? '' : 'disabled'} aria-label="Discard pile">
         ${top ? cardHtml(top) : '<span class="card empty-slot"></span>'}
         <span class="pile-label">Discard</span>
@@ -361,13 +433,19 @@ function render(): void {
     <section class="hand">${renderHand()}</section>
 
     <footer class="actions">
-      <button class="btn" data-act="sort">Sort: ${sortMode}</button>
+      <button class="btn" data-act="sort" aria-label="Sort hand, now by ${sortMode}">Sort</button>
+      <button class="btn" data-act="hint" ${humanCanAct() ? '' : 'disabled'}>Hint</button>
       <button class="btn primary" data-act="meld" ${canMeld ? '' : 'disabled'}>Meld</button>
       <button class="btn primary" data-act="discard" ${canDrop ? '' : 'disabled'}>Discard</button>
     </footer>
 
     ${renderOverlay()}
   `;
+
+  const table = root.querySelector('.table');
+  if (table) table.scrollTop = tableScroll;
+  if (before) animateRender(root, before, move, BOT);
+  hasRendered = true;
 }
 
 // ---------- events ----------
@@ -382,6 +460,8 @@ root.addEventListener('click', (event) => {
       const id = el.dataset.id as string;
       if (selected.has(id)) selected.delete(id);
       else selected.add(id);
+      if (hint) note = '';
+      hint = null;
       render();
       break;
     }
@@ -401,8 +481,12 @@ root.addEventListener('click', (event) => {
     case 'table-meld':
       humanAct({ type: 'layOff', cardIds: picked.map((c) => c.id), meldIndex: Number(el.dataset.i) });
       break;
+    case 'hint':
+      showHint();
+      break;
     case 'sort':
       sortMode = sortMode === 'suit' ? 'rank' : 'suit';
+      lastMove = { type: 'sort' };
       render();
       break;
     case 'rules':
@@ -417,6 +501,8 @@ root.addEventListener('click', (event) => {
       selected = new Set();
       newCardId = null;
       note = '';
+      hint = null;
+      lastMove = { type: 'deal' };
       commit(nextRound(state));
       break;
     case 'new-game':

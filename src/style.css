@@ -312,7 +312,8 @@ button {
   flex-direction: column;
   justify-content: center;
   gap: 2px;
-  min-height: 38px;
+  /* Room for the note and two lines of status, so the board does not jump. */
+  min-height: 54px;
   margin: 0;
   text-align: center;
   font-size: 13px;
@@ -366,6 +367,8 @@ button {
 
 .btn {
   flex: 1;
+  min-width: 0;
+  padding: 0 4px;
   min-height: 48px;
   border: 1px solid rgba(255, 255, 255, 0.4);
   border-radius: 12px;
@@ -493,4 +496,47 @@ button {
   .round .target {
     display: none;
   }
+}
+
+/* ---------- hints ---------- */
+
+.hand-card.in-meld::after,
+.hand-card.fits-table::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: -5px;
+  height: 3px;
+  border-radius: 2px;
+  background: #4ade80;
+}
+
+.hand-card.fits-table::after {
+  background: #38bdf8;
+}
+
+.pile.hinted,
+.meld.hinted {
+  border-color: #fff;
+  border-style: solid;
+  box-shadow: 0 0 0 3px var(--gold);
+  animation: pulse 0.9s ease-in-out infinite;
+}
+
+/* ---------- animation layer ---------- */
+
+#fx {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+#fx .card {
+  position: fixed;
+  margin: 0;
+  transform-origin: 0 0;
+  will-change: transform, opacity;
 }
