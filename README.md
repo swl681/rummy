@@ -12,6 +12,7 @@ phones.
 - Select one card and tap **Discard** to end your turn.
 - A green bar under a card means it is part of a meld you can make now; a
   blue bar means it fits a meld on the table. **Hint** suggests a move.
+- **Menu** sets the bot level (easy, medium or hard) and starts a new game.
 - Empty your hand to win the round and score the bot's remaining cards.
   First to 100 points wins.
 

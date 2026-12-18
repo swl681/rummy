@@ -498,6 +498,33 @@ button {
   }
 }
 
+.segments {
+  display: flex;
+  margin-bottom: 8px;
+  border: 1px solid #9ca3af;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.seg {
+  flex: 1;
+  min-height: 46px;
+  border: 0;
+  background: #f3f4f6;
+  font-size: 16px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.seg + .seg {
+  border-left: 1px solid #9ca3af;
+}
+
+.seg.on {
+  background: var(--felt);
+  color: #fff;
+}
+
 /* ---------- hints ---------- */
 
 .hand-card.in-meld::after,

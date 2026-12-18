@@ -8,10 +8,10 @@ Status: **Done**, **In progress**, or **Planned**.
 
 | # | Improvement | Why it matters | Effort | Status |
 |---|---|---|---|---|
-| 1 | Smarter bot with difficulty levels | The first bot melded everything at once and never planned, so it became predictable. Easy, medium and hard levels keep the game worth replaying. | M | In progress |
-| 2 | Card animations | Cards used to jump between places. Sliding cards for draws, discards, melds and the bot's moves make it clear what just happened. | M | In progress |
+| 1 | Smarter bot with difficulty levels | The first bot melded everything at once and never planned, so it became predictable. Easy, medium and hard levels keep the game worth replaying. | M | Done |
+| 2 | Card animations | Cards used to jump between places. Sliding cards for draws, discards, melds and the bot's moves make it clear what just happened. | M | Done |
 | 3 | Drag to rearrange your hand | Sorting by suit or rank is the only option. Most players group cards their own way while planning melds. | M | Planned |
-| 4 | Hints and meld highlighting | A Hint button, plus marks on cards that already form a meld or fit a meld on the table. Stops plays being missed on a small screen. | S | In progress |
+| 4 | Hints and meld highlighting | A Hint button, plus marks on cards that already form a meld or fit a meld on the table. Stops plays being missed on a small screen. | S | Done |
 | 5 | Install as an app and play offline | A manifest, an icon and offline caching, so it installs to the home screen, opens full screen and works with no signal. | S | Planned |
 | 6 | Undo within your turn | Take back a meld or lay-off before discarding. Mis-taps are common on a phone. | S | Planned |
 | 7 | Rule options | Target score, ace high or low, 7 or 10 cards, and a bonus for going out in one turn. House rules vary. | M | Planned |
@@ -24,10 +24,11 @@ Status: **Done**, **In progress**, or **Planned**.
 | 14 | More opponents or other variants | Two or three bots, or Gin Rummy as a second mode. | L | Planned |
 | 15 | Online play against another person | Needs a server, so hosting would have to change. | L | Planned |
 
-## Notes on items in progress
+## Notes on finished items
 
 ### 1. Bot levels
-Three levels: easy, medium (the original bot) and hard. The bot may only use
+Three levels: easy, medium (the original bot) and hard, chosen from the Menu.
+The Hint button suggests what the hard bot would play. The bot may only use
 what a player at the table could know: its own hand, the melds, the discard
 pile, card counts, and which discards the opponent picked up. See the "Bot
 levels" section of [PLAN.md](PLAN.md).

@@ -60,8 +60,8 @@ Dev only: TypeScript, Vite, Vitest. No runtime dependencies.
 
 ## Not in this version
 
-Multiplayer, more than one bot, other rummy variants,
-animations beyond simple highlights, sound, accounts.
+Multiplayer, more than one bot, other rummy variants, sound, accounts.
+Later work is listed in [ROADMAP.md](ROADMAP.md).
 
 ## Bot levels
 

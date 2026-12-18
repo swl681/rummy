@@ -1,5 +1,5 @@
 import './style.css';
-import { botNextAction } from './game/bot';
+import { BOT_LEVELS, botNextAction, type BotLevel } from './game/bot';
 import { cardLabel, handValue, rankLabel, SUITS, SUIT_SYMBOLS, type Card } from './game/cards';
 import {
   applyAction,
@@ -7,6 +7,7 @@ import {
   canLayOff,
   isGameState,
   MAX_RECYCLES,
+  migrateState,
   newGame,
   nextRound,
   RuleError,
@@ -20,6 +21,7 @@ import { classifyMeld, findMelds } from './game/melds';
 const HUMAN = 0;
 const BOT = 1;
 const STORAGE_KEY = 'rummy-state-v1';
+const SETTINGS_KEY = 'rummy-settings-v1';
 const BOT_DELAY_MS = 900;
 
 type SortMode = 'suit' | 'rank';
@@ -34,7 +36,8 @@ let note = '';
 /** The card the human drew most recently, highlighted until the turn ends. */
 let newCardId: string | null = null;
 let showRules = false;
-let confirmNewGame = false;
+let showMenu = false;
+let botLevel: BotLevel = loadLevel();
 /** The move suggested by the Hint button, until the player acts. */
 let hint: Action | null = null;
 /** What caused the next render, so it can be animated. */
@@ -48,7 +51,7 @@ function loadState(): GameState | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    const saved: unknown = JSON.parse(raw);
+    const saved = migrateState(JSON.parse(raw));
     return isGameState(saved) ? saved : null;
   } catch {
     return null;
@@ -61,6 +64,24 @@ function saveState(): void {
   } catch {
     // Storage can be unavailable (private mode, embedded frames). The game
     // still works; it just will not survive a reload.
+  }
+}
+
+function loadLevel(): BotLevel {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null');
+    const level = (saved as { level?: unknown } | null)?.level;
+    return BOT_LEVELS.find((l) => l === level) ?? 'medium';
+  } catch {
+    return 'medium';
+  }
+}
+
+function saveLevel(): void {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ level: botLevel }));
+  } catch {
+    // See saveState.
   }
 }
 
@@ -137,7 +158,7 @@ function scheduleBot(): void {
     botTimer = null;
     if (state.turn !== BOT || (state.phase !== 'draw' && state.phase !== 'play')) return;
     try {
-      const action = botNextAction(state);
+      const action = botNextAction(state, botLevel);
       const text = describeBotAction(action, state);
       const next = applyAction(state, action);
       note = text;
@@ -199,7 +220,7 @@ function startNewGame(): void {
   newCardId = null;
   note = '';
   hint = null;
-  confirmNewGame = false;
+  showMenu = false;
   lastMove = { type: 'deal' };
   commit(newGame());
 }
@@ -328,15 +349,22 @@ function renderOverlay(): string {
       </div>`;
   }
 
-  if (confirmNewGame) {
+  if (showMenu) {
+    const levels = BOT_LEVELS.map(
+      (level) =>
+        `<button class="seg${level === botLevel ? ' on' : ''}" data-act="set-level" data-level="${level}" ` +
+        `aria-pressed="${level === botLevel}">${level}</button>`,
+    ).join('');
     return `
       <div class="overlay">
         <div class="dialog">
-          <h2>Start a new game?</h2>
-          <p>The current game and its scores will be lost.</p>
+          <h2>Menu</h2>
+          <p class="label">Bot level</p>
+          <div class="segments">${levels}</div>
+          <p class="label">The level applies from the bot's next move.</p>
           <div class="dialog-actions">
-            <button class="btn" data-act="cancel-new-game">Cancel</button>
-            <button class="btn primary" data-act="new-game">New game</button>
+            <button class="btn" data-act="new-game">New game</button>
+            <button class="btn primary" data-act="close-menu">Back to game</button>
           </div>
         </div>
       </div>`;
@@ -401,13 +429,13 @@ function render(): void {
       <span class="round">Round ${state.round}<span class="target"> · to ${state.targetScore}</span></span>
       <div class="top-actions">
         <button class="icon-btn" data-act="rules" aria-label="How to play">?</button>
-        <button class="icon-btn wide" data-act="new-game-confirm">New</button>
+        <button class="icon-btn wide" data-act="menu">Menu</button>
       </div>
     </header>
 
     <section class="bot-area" aria-label="Bot's hand: ${botCount} cards">
       <div class="bot-cards">${'<span class="card back mini"></span>'.repeat(botCount)}</div>
-      <span class="bot-count">Bot · ${botCount} card${botCount === 1 ? '' : 's'}</span>
+      <span class="bot-count">Bot (${botLevel}) · ${botCount} card${botCount === 1 ? '' : 's'}</span>
     </section>
 
     <section class="table">${renderMelds()}</section>
@@ -508,14 +536,23 @@ root.addEventListener('click', (event) => {
     case 'new-game':
       startNewGame();
       break;
-    case 'new-game-confirm':
-      confirmNewGame = true;
+    case 'menu':
+      showMenu = true;
       render();
       break;
-    case 'cancel-new-game':
-      confirmNewGame = false;
+    case 'close-menu':
+      showMenu = false;
       render();
       break;
+    case 'set-level': {
+      const level = BOT_LEVELS.find((l) => l === el.dataset.level);
+      if (level) {
+        botLevel = level;
+        saveLevel();
+      }
+      render();
+      break;
+    }
   }
 });
 

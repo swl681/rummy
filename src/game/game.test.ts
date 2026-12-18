@@ -427,9 +427,10 @@ describe('isGameState', () => {
 });
 
 describe('hints', () => {
-  it('suggests the same move the bot would make', () => {
+  it('suggests the move the hard bot would make', () => {
     const state = playState(cards('7H', '7S', '7D', 'KC', '2D'));
-    expect(suggestMove(state)).toEqual(botNextAction(state));
+    expect(suggestMove(state)).toEqual(botNextAction(state, 'hard'));
+    expect(suggestMove(state).type).toBe('meld');
   });
 
   it('never suggests a stock draw that would end the round', () => {
@@ -438,7 +439,6 @@ describe('hints', () => {
     state.stock = [];
     state.recycles = MAX_RECYCLES;
     expect(stockDrawEndsRound(state)).toBe(true);
-    expect(botNextAction(state)).toEqual({ type: 'drawStock' });
     expect(suggestMove(state)).toEqual({ type: 'drawDiscard' });
   });
 
@@ -447,7 +447,7 @@ describe('hints', () => {
     state.discard = [...state.discard, ...state.stock];
     state.stock = [];
     expect(stockDrawEndsRound(state)).toBe(false);
-    expect(suggestMove(state).type).toBe(botNextAction(state).type);
+    expect(suggestMove(state)).toEqual(botNextAction(state, 'hard'));
   });
 
   it('only ever suggests legal moves over whole games', () => {

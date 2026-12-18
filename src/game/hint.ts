@@ -11,12 +11,12 @@ export function stockDrawEndsRound(state: GameState): boolean {
 }
 
 /**
- * Suggests a move for the player whose turn it is. It is the bot's own choice,
- * except that it never suggests a stock draw that would end the round while
- * a discard is there to take instead.
+ * Suggests a move for the player whose turn it is: the move the hard bot
+ * would make in their place, from what that player can see. It never suggests
+ * a stock draw that would end the round while a discard is there to take.
  */
 export function suggestMove(state: GameState): Action {
-  const action = botNextAction(state);
+  const action = botNextAction(state, 'hard');
   if (action.type === 'drawStock' && stockDrawEndsRound(state) && state.discard.length > 0) {
     return { type: 'drawDiscard' };
   }
