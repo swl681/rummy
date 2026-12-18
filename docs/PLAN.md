@@ -28,7 +28,10 @@ rummy against one bot.
 - `src/game/cards.ts`: cards, deck, shuffle, card values.
 - `src/game/melds.ts`: meld validation and meld search.
 - `src/game/game.ts`: game state and rules as pure functions. No DOM access.
-- `src/game/bot.ts`: the bot. Given a state, returns its next action.
+- `src/game/view.ts`: what one player may know about a game. The bot decides
+  from this view only.
+- `src/game/bot.ts`: the bot. Given a state and a level, returns its next
+  action.
 - `src/main.ts`, `src/style.css`: the UI. Renders state, sends actions.
 
 The engine takes the random number generator as a parameter so tests can run
@@ -57,5 +60,70 @@ Dev only: TypeScript, Vite, Vitest. No runtime dependencies.
 
 ## Not in this version
 
-Multiplayer, more than one bot, difficulty levels, other rummy variants,
+Multiplayer, more than one bot, other rummy variants,
 animations beyond simple highlights, sound, accounts.
+
+## Bot levels
+
+`botNextAction(state, level, rng)` takes a level of `easy`, `medium` or
+`hard`. The default is `medium`. `BOT_LEVELS` lists the levels for the UI.
+
+- **easy**: plays the medium strategy with lapses. It notices a discard it
+  could meld or lay off at once only 85% of the time, notices a lay-off 85%
+  of the time, and one discard in four is careless: a random pick among its
+  three least useful cards. It never misses a meld in its own hand and never
+  makes an illegal move. It is the only level that uses `rng`.
+- **medium**: the original bot, unchanged. It takes the discard only when it
+  can meld it or lay it off at once, puts down every meld and lay-off as soon
+  as it can, and discards the card with the fewest partners in its hand,
+  shedding high cards first on ties.
+- **hard**: scores each possible hand and plays for the best score.
+  - It counts real outs: the unseen cards that would complete a meld or lay
+    off, leaving out every card already visible in its hand, on the table, in
+    the discard pile or known to be held by the opponent. A pair whose
+    partners are all gone counts for nothing.
+  - It weighs those outs against the points it would be caught with. Holding
+    high cards costs more as the opponent's hand gets smaller.
+  - A discard costs extra when the opponent can probably use it: it fits a
+    meld on the table, or it would make a meld with cards the opponent took
+    from the discard pile or is likely to hold.
+  - When drawing, it compares the hand it would have with the top discard
+    against the average over every unseen card, so it also takes a discard
+    that only makes a strong pair.
+  - It splits its hand into the melds that leave the least deadwood, counting
+    lay-offs, where medium puts down the longest meld first.
+
+### Fair play
+
+No level sees hidden cards. `viewFor` reduces the state to what a person at
+the table would know: the player's own hand, the table melds, the discard
+pile, the number of cards in the stock and in the opponent's hand, and the
+cards the opponent took from the discard pile and still holds. The level
+logic receives that view and nothing else. A test deals the hidden cards
+differently (it shuffles the stock and swaps the opponent's unknown cards
+with stock cards) and checks that no level changes its choice.
+
+To make the opponent's pickups known, the game state records them in
+`pickups`. Saves made before that field existed are upgraded by
+`migrateState`, which callers run before `isGameState`.
+
+### Measured strength
+
+Games to 100 points. Each seed is played twice with the seats swapped, so
+every level sits in each seat equally. Seeds 10001 to 11000, 2000 games per
+pairing:
+
+| Pairing        | Wins for the stronger level | Rate  |
+| -------------- | --------------------------- | ----- |
+| hard v medium  | 1404 of 2000                | 70.2% |
+| medium v easy  | 1578 of 2000                | 78.9% |
+| hard v easy    | 1839 of 2000                | 92.0% |
+
+The weights of the hard level were tuned on seeds 1 to 500, a separate range
+from the one measured above. One hard decision takes about 0.08 ms on average
+on the development machine, and about 2 ms in the worst case found (drawing
+with an eleven-card run in view).
+
+`src/game/bot.test.ts` repeats a small version of this (80 games per pairing)
+with thresholds well below the measured rates, and checks for every level
+that each action is legal and that all 52 cards stay accounted for.
