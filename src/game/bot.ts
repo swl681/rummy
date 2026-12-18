@@ -43,7 +43,13 @@ export function botNextAction(state: GameState): Action {
 
   if (state.phase !== 'play') throw new Error('The bot has no move: the round is over.');
 
-  const melds = findMelds(hand).sort((a, b) => b.length - a.length);
+  // A card taken from the discard pile cannot be discarded this turn, so a
+  // meld that uses it comes first. Otherwise prefer the longest meld.
+  const taken = state.drawnFromDiscard;
+  const usesTaken = (meld: Card[]) => (meld.some((c) => c.id === taken) ? 1 : 0);
+  const melds = findMelds(hand).sort(
+    (a, b) => usesTaken(b) - usesTaken(a) || b.length - a.length,
+  );
   const best = melds[0];
   if (best) return { type: 'meld', cardIds: best.map((c) => c.id) };
 

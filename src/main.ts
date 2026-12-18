@@ -5,6 +5,8 @@ import {
   applyAction,
   canDiscard,
   canLayOff,
+  isGameState,
+  MAX_RECYCLES,
   newGame,
   nextRound,
   RuleError,
@@ -30,6 +32,7 @@ let note = '';
 /** The card the human drew most recently, highlighted until the turn ends. */
 let newCardId: string | null = null;
 let showRules = false;
+let confirmNewGame = false;
 let botTimer: number | null = null;
 
 // ---------- persistence ----------
@@ -38,8 +41,8 @@ function loadState(): GameState | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    const saved = JSON.parse(raw) as GameState;
-    return Array.isArray(saved.hands) && Array.isArray(saved.stock) ? saved : null;
+    const saved: unknown = JSON.parse(raw);
+    return isGameState(saved) ? saved : null;
   } catch {
     return null;
   }
@@ -124,9 +127,19 @@ function scheduleBot(): void {
   botTimer = window.setTimeout(() => {
     botTimer = null;
     if (state.turn !== BOT || (state.phase !== 'draw' && state.phase !== 'play')) return;
-    const action = botNextAction(state);
-    note = describeBotAction(action, state);
-    commit(applyAction(state, action));
+    try {
+      const action = botNextAction(state);
+      const text = describeBotAction(action, state);
+      const next = applyAction(state, action);
+      note = text;
+      commit(next);
+    } catch (error) {
+      // Should not happen. Deal a fresh game so the player is never left stuck.
+      console.error(error);
+      startNewGame();
+      note = 'Something went wrong, so a new game was dealt.';
+      render();
+    }
   }, BOT_DELAY_MS);
 }
 
@@ -138,6 +151,7 @@ function startNewGame(): void {
   selected = new Set();
   newCardId = null;
   note = '';
+  confirmNewGame = false;
   commit(newGame());
 }
 
@@ -165,7 +179,14 @@ function cardHtml(card: Card, opts: { tag?: 'button' | 'div'; cls?: string; attr
 function statusText(): string {
   if (state.phase === 'roundOver' || state.phase === 'gameOver') return '';
   if (state.turn === BOT) return 'Bot is playing…';
-  if (state.phase === 'draw') return 'Your turn. Tap the stock or the discard pile to draw.';
+  if (state.phase === 'draw') {
+    if (state.stock.length === 0) {
+      return state.discard.length <= 1 || state.recycles >= MAX_RECYCLES
+        ? 'The stock has run out. Take the discard, or tap the stock to end the round as a draw.'
+        : 'The stock is empty. Tap it to reshuffle the discards, or take the top discard.';
+    }
+    return 'Your turn. Tap the stock or the discard pile to draw.';
+  }
   return 'Meld or lay off if you can, then discard a card to end your turn.';
 }
 
@@ -236,6 +257,20 @@ function renderOverlay(): string {
             <li>First to ${state.targetScore} points wins the game.</li>
           </ul>
           <button class="btn primary" data-act="close-rules">Close</button>
+        </div>
+      </div>`;
+  }
+
+  if (confirmNewGame) {
+    return `
+      <div class="overlay">
+        <div class="dialog">
+          <h2>Start a new game?</h2>
+          <p>The current game and its scores will be lost.</p>
+          <div class="dialog-actions">
+            <button class="btn" data-act="cancel-new-game">Cancel</button>
+            <button class="btn primary" data-act="new-game">New game</button>
+          </div>
         </div>
       </div>`;
   }
@@ -388,10 +423,16 @@ root.addEventListener('click', (event) => {
       startNewGame();
       break;
     case 'new-game-confirm':
-      if (window.confirm('Start a new game? The current game will be lost.')) startNewGame();
+      confirmNewGame = true;
+      render();
+      break;
+    case 'cancel-new-game':
+      confirmNewGame = false;
+      render();
       break;
   }
 });
 
+saveState();
 render();
 scheduleBot();

@@ -229,3 +229,71 @@ export function applyAction(prev: GameState, action: Action, rng: Rng = Math.ran
     }
   }
 }
+
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+function isPlayer(value: unknown): value is PlayerIndex {
+  return value === 0 || value === 1;
+}
+
+/**
+ * Checks that a value read from storage is a complete, consistent game state:
+ * the right shape, exactly the 52 cards of the deck, and valid melds. Anything
+ * that fails should be thrown away, not played.
+ */
+export function isGameState(value: unknown): value is GameState {
+  if (typeof value !== 'object' || value === null) return false;
+  const s = value as Record<string, unknown>;
+
+  const hands = s.hands;
+  if (!Array.isArray(s.stock) || !Array.isArray(s.discard) || !Array.isArray(s.melds)) return false;
+  if (!Array.isArray(hands) || hands.length !== 2 || !hands.every((h) => Array.isArray(h))) {
+    return false;
+  }
+
+  const deck = new Map(createDeck().map((c) => [c.id, c]));
+  const piles: unknown[][] = [s.stock, s.discard, hands[0] as unknown[], hands[1] as unknown[]];
+  for (const meld of s.melds as unknown[]) {
+    if (typeof meld !== 'object' || meld === null) return false;
+    const m = meld as Record<string, unknown>;
+    if (!Array.isArray(m.cards) || !isPlayer(m.owner)) return false;
+    piles.push(m.cards);
+  }
+  const seen = new Set<string>();
+  for (const card of piles.flat()) {
+    if (typeof card !== 'object' || card === null) return false;
+    const c = card as Record<string, unknown>;
+    const real = typeof c.id === 'string' ? deck.get(c.id) : undefined;
+    if (!real || real.rank !== c.rank || real.suit !== c.suit || seen.has(real.id)) return false;
+    seen.add(real.id);
+  }
+  if (seen.size !== deck.size) return false;
+  for (const meld of s.melds as TableMeld[]) {
+    if (classifyMeld(meld.cards) !== meld.kind) return false;
+  }
+
+  const scores = s.scores;
+  if (!Array.isArray(scores) || scores.length !== 2 || !scores.every(isCount)) return false;
+  if (!isPlayer(s.turn) || !isPlayer(s.starter)) return false;
+  if (!isCount(s.round) || s.round < 1 || !isCount(s.targetScore) || s.targetScore < 1) return false;
+  if (!isCount(s.recycles) || s.recycles > MAX_RECYCLES) return false;
+  if (s.drawnFromDiscard !== null && typeof s.drawnFromDiscard !== 'string') return false;
+
+  const turnHand = hands[s.turn] as unknown[];
+  switch (s.phase) {
+    case 'draw':
+      return s.result === null && hands.every((h) => (h as unknown[]).length > 0);
+    case 'play':
+      return s.result === null && turnHand.length > 0;
+    case 'roundOver':
+    case 'gameOver': {
+      if (typeof s.result !== 'object' || s.result === null) return false;
+      const r = s.result as Record<string, unknown>;
+      return (r.winner === null || isPlayer(r.winner)) && isCount(r.points);
+    }
+    default:
+      return false;
+  }
+}

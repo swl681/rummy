@@ -4,6 +4,7 @@ import { createDeck, handValue, type Card, type Rng, type Suit } from './cards';
 import {
   applyAction,
   canDiscard,
+  isGameState,
   MAX_RECYCLES,
   newGame,
   nextRound,
@@ -296,6 +297,18 @@ describe('bot', () => {
     expect(botNextAction(state)).toEqual({ type: 'discard', cardId: 'KH' });
   });
 
+  it('melds the card it took from the discard pile before a longer meld', () => {
+    let state = newGame(seeded(1));
+    state.hands[0] = cards('5S', '6S', '7S', '8S', '7H', 'KD');
+    state.discard = cards('7D');
+    let action = botNextAction(state);
+    expect(action).toEqual({ type: 'drawDiscard' });
+    state = applyAction(state, action);
+    action = botNextAction(state);
+    expect(action.type).toBe('meld');
+    expect(action.type === 'meld' && action.cardIds.includes('7D')).toBe(true);
+  });
+
   it('plays whole games against itself legally, with every card accounted for', () => {
     const deckIds = new Set(createDeck().map((c) => c.id));
     let rounds = 0;
@@ -328,4 +341,86 @@ describe('bot', () => {
     // Drawn rounds should be the exception, not the rule.
     expect(drawnRounds).toBeLessThan(rounds / 4);
   }, 30000);
+});
+
+describe('lay-offs at both ends of a run', () => {
+  it('extends a run downwards and at both ends at once, but not across a gap', () => {
+    const state = playState(cards('3C', '7C', '9C', 'KD'), {
+      melds: [{ kind: 'run', cards: cards('4C', '5C', '6C'), owner: 1 }],
+    });
+    const low = applyAction(state, { type: 'layOff', cardIds: ['3C'], meldIndex: 0 });
+    expect(low.melds[0]?.cards.map((c) => c.id)).toEqual(['3C', '4C', '5C', '6C']);
+    const both = applyAction(state, { type: 'layOff', cardIds: ['7C', '3C'], meldIndex: 0 });
+    expect(both.melds[0]?.cards).toHaveLength(5);
+    expect(() => applyAction(state, { type: 'layOff', cardIds: ['9C'], meldIndex: 0 })).toThrow(
+      RuleError,
+    );
+  });
+});
+
+describe('stock exhaustion over a whole round', () => {
+  it('recycles twice, then draws the round on the third empty stock', () => {
+    const rng = seeded(11);
+    let state = newGame(rng);
+    // Both players draw from the stock and throw the same card straight back.
+    for (let i = 0; state.phase === 'draw' && i < 1000; i++) {
+      state = applyAction(state, { type: 'drawStock' }, rng);
+      if (state.phase !== 'play') break;
+      const hand = state.hands[state.turn];
+      state = applyAction(state, { type: 'discard', cardId: (hand.at(-1) as Card).id }, rng);
+    }
+    expect(state.phase).toBe('roundOver');
+    expect(state.result).toEqual({ winner: null, points: 0 });
+    expect(state.recycles).toBe(MAX_RECYCLES);
+    expect(new Set(allCardIds(state)).size).toBe(52);
+  });
+});
+
+describe('isGameState', () => {
+  it('accepts real states, including after a JSON round trip', () => {
+    const rng = seeded(21);
+    let state = newGame(rng);
+    for (let i = 0; i < 400 && state.phase !== 'gameOver'; i++) {
+      state = state.phase === 'roundOver' ? nextRound(state, rng) : applyAction(state, botNextAction(state), rng);
+      expect(isGameState(JSON.parse(JSON.stringify(state)))).toBe(true);
+    }
+  });
+
+  it('rejects damaged or hostile data', () => {
+    const good = () => JSON.parse(JSON.stringify(newGame(seeded(2)))) as Record<string, any>;
+    const bad: unknown[] = [null, 'x', 42, [], {}, { hands: [], stock: [] }];
+
+    let s = good();
+    s.stock.pop();
+    bad.push(s); // a card is missing
+    s = good();
+    s.stock[0] = s.stock[1];
+    bad.push(s); // a card is duplicated
+    s = good();
+    s.stock[0].id = '<img src=x onerror=alert(1)>';
+    bad.push(s);
+    s = good();
+    s.stock[0].rank = 99;
+    bad.push(s);
+    s = good();
+    s.targetScore = '<b>100</b>';
+    bad.push(s);
+    s = good();
+    s.scores = [0, 'many'];
+    bad.push(s);
+    s = good();
+    s.phase = 'paused';
+    bad.push(s);
+    s = good();
+    s.turn = 2;
+    bad.push(s);
+    s = good();
+    s.phase = 'roundOver';
+    bad.push(s); // round over without a result
+    s = good();
+    s.melds = [{ kind: 'set', owner: 0, cards: s.hands[0].splice(0, 3) }];
+    bad.push(s); // three arbitrary cards are not a set
+
+    for (const value of bad) expect(isGameState(value)).toBe(false);
+  });
 });

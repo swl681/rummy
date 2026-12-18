@@ -457,6 +457,16 @@ button {
   width: 100%;
 }
 
+.dialog .btn:not(.primary) {
+  border-color: #9ca3af;
+  background: #f3f4f6;
+}
+
+.dialog-actions {
+  display: flex;
+  gap: 8px;
+}
+
 /* Short screens: shrink the cards a little so everything fits. */
 @media (max-height: 620px) {
   :root {
