@@ -10,10 +10,13 @@ phones.
   (3 or more in a row in one suit, aces low).
 - To lay off, select cards that extend a meld on the table, then tap the meld.
 - Select one card and tap **Discard** to end your turn.
+- A green bar under a card means it is part of a meld you can make now; a
+  blue bar means it fits a meld on the table. **Hint** suggests a move.
 - Empty your hand to win the round and score the bot's remaining cards.
   First to 100 points wins.
 
 The full rules as implemented are in [docs/PLAN.md](docs/PLAN.md).
+Planned improvements are in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Develop
 
@@ -40,3 +43,4 @@ source.
 
 - `src/game/`: the rules engine and the bot. Pure TypeScript, no DOM.
 - `src/main.ts`, `src/style.css`: the user interface.
+- `src/fx.ts`: card movement animations.
