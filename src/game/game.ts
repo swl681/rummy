@@ -41,6 +41,13 @@ export interface GameState {
   recycles: number;
   result: RoundResult | null;
   targetScore: number;
+  /**
+   * For each player, the ids of the cards they took from the discard pile and
+   * still hold. Both players saw those cards being taken, so this is public
+   * knowledge. An id leaves the list when the card is melded, laid off or
+   * discarded.
+   */
+  pickups: [string[], string[]];
 }
 
 export type Action =
@@ -72,6 +79,7 @@ function deal(state: GameState, rng: Rng): void {
   state.drawnFromDiscard = null;
   state.recycles = 0;
   state.result = null;
+  state.pickups = [[], []];
 }
 
 export function newGame(rng: Rng = Math.random, targetScore = DEFAULT_TARGET): GameState {
@@ -89,6 +97,7 @@ export function newGame(rng: Rng = Math.random, targetScore = DEFAULT_TARGET): G
     recycles: 0,
     result: null,
     targetScore,
+    pickups: [[], []],
   };
   deal(state, rng);
   return state;
@@ -131,6 +140,7 @@ function takeFromHand(state: GameState, cardIds: readonly string[]): Card[] {
     if (index < 0) throw new RuleError('That card is not in the hand.');
     taken.push(...hand.splice(index, 1));
   }
+  state.pickups[state.turn] = state.pickups[state.turn].filter((id) => !cardIds.includes(id));
   return taken;
 }
 
@@ -183,6 +193,7 @@ export function applyAction(prev: GameState, action: Action, rng: Rng = Math.ran
       const card = state.discard.pop();
       if (!card) throw new RuleError('The discard pile is empty.');
       hand.push(card);
+      state.pickups[state.turn].push(card.id);
       state.drawnFromDiscard = card.id;
       state.phase = 'play';
       return state;
@@ -239,9 +250,25 @@ function isPlayer(value: unknown): value is PlayerIndex {
 }
 
 /**
+ * Upgrades a value read from storage that was saved by an older version of
+ * the game. Saves made before `pickups` existed get an empty list for each
+ * player. Anything that is not a plain object is returned unchanged.
+ *
+ * Callers run this first and pass its result to `isGameState`:
+ * `const saved = migrateState(JSON.parse(text)); if (isGameState(saved)) ...`
+ * It does not validate anything; that stays the job of `isGameState`.
+ */
+export function migrateState(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
+  if ('pickups' in value) return value;
+  return { ...value, pickups: [[], []] };
+}
+
+/**
  * Checks that a value read from storage is a complete, consistent game state:
  * the right shape, exactly the 52 cards of the deck, and valid melds. Anything
- * that fails should be thrown away, not played.
+ * that fails should be thrown away, not played. Run `migrateState` on the
+ * value first so that saves from older versions still load.
  */
 export function isGameState(value: unknown): value is GameState {
   if (typeof value !== 'object' || value === null) return false;
@@ -280,6 +307,15 @@ export function isGameState(value: unknown): value is GameState {
   if (!isCount(s.round) || s.round < 1 || !isCount(s.targetScore) || s.targetScore < 1) return false;
   if (!isCount(s.recycles) || s.recycles > MAX_RECYCLES) return false;
   if (s.drawnFromDiscard !== null && typeof s.drawnFromDiscard !== 'string') return false;
+
+  const pickups = s.pickups;
+  if (!Array.isArray(pickups) || pickups.length !== 2) return false;
+  for (let p = 0; p < 2; p++) {
+    const ids: unknown = pickups[p];
+    if (!Array.isArray(ids) || new Set(ids).size !== ids.length) return false;
+    const held = new Set((hands[p] as Card[]).map((c) => c.id));
+    if (!ids.every((id) => typeof id === 'string' && held.has(id))) return false;
+  }
 
   const turnHand = hands[s.turn] as unknown[];
   switch (s.phase) {
