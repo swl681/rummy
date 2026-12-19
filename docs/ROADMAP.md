@@ -10,7 +10,7 @@ Status: **Done**, **In progress**, or **Planned**.
 |---|---|---|---|---|
 | 1 | Smarter bot with difficulty levels | The first bot melded everything at once and never planned, so it became predictable. Easy, medium and hard levels keep the game worth replaying. | M | Done |
 | 2 | Card animations | Cards used to jump between places. Sliding cards for draws, discards, melds and the bot's moves make it clear what just happened. | M | Done |
-| 3 | Drag to rearrange your hand | Sorting by suit or rank is the only option. Most players group cards their own way while planning melds. | M | Planned |
+| 3 | Drag to rearrange your hand | Sorting by suit or rank was the only option. Most players group cards their own way while planning melds. | M | Done |
 | 4 | Hints and meld highlighting | A Hint button, plus marks on cards that already form a meld or fit a meld on the table. Stops plays being missed on a small screen. | S | Done |
 | 5 | Install as an app and play offline | A manifest, an icon and offline caching, so it installs to the home screen, opens full screen and works with no signal. | S | Planned |
 | 6 | Undo within your turn | Take back a meld or lay-off before discarding. Mis-taps are common on a phone. | S | Planned |
@@ -44,3 +44,14 @@ asks for reduced motion.
   can meld now. A blue bar means it fits a meld on the table.
 - The Hint button suggests a move, selects the cards involved and highlights
   the pile or meld to tap.
+
+### 3. Drag to rearrange
+- Press a card in your hand and drag it onto another card to take its place.
+  The other cards slide over. It works at any time, including the bot's turn.
+- The hand is sorted automatically until you drag. After that your order is
+  kept, new cards join at the end, and the order survives a reload.
+- Sort goes back to automatic sorting; tapping it again switches between
+  sorting by suit and by rank. A new deal also goes back to automatic sorting.
+- During a drag the cards are moved in place and the board is not redrawn,
+  because replacing the element under the finger makes browsers lose the
+  touch (`src/main.ts`, `src/hand-order.ts`).

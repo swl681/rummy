@@ -345,8 +345,14 @@ button {
   transition: transform 0.12s ease;
 }
 
-.hand-card:disabled {
-  opacity: 1;
+.hand-card {
+  /* The page handles the gesture itself, so a drag is not taken for a scroll. */
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+
+.hand-card.dragging {
+  opacity: 0.25;
 }
 
 .hand-card.new {
@@ -566,4 +572,24 @@ button {
   margin: 0;
   transform-origin: 0 0;
   will-change: transform, opacity;
+}
+
+/* ---------- dragging a card ---------- */
+
+#drag {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+#drag .card {
+  position: fixed;
+  left: 0;
+  top: 0;
+  margin: 0;
+  transform-origin: 0 0;
+  box-shadow: 0 10px 20px rgba(0, 0, 0, 0.45);
+  will-change: transform;
 }

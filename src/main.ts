@@ -1,6 +1,6 @@
 import './style.css';
 import { BOT_LEVELS, botNextAction, type BotLevel } from './game/bot';
-import { cardLabel, handValue, rankLabel, SUITS, SUIT_SYMBOLS, type Card } from './game/cards';
+import { cardLabel, handValue, rankLabel, SUIT_SYMBOLS, type Card } from './game/cards';
 import {
   applyAction,
   canDiscard,
@@ -15,6 +15,7 @@ import {
   type GameState,
 } from './game/game';
 import { animateRender, snapshotCards, type Move } from './fx';
+import { arrangeHand, moveCard, type SortMode } from './hand-order';
 import { stockDrawEndsRound, suggestMove } from './game/hint';
 import { classifyMeld, findMelds } from './game/melds';
 
@@ -24,20 +25,45 @@ const STORAGE_KEY = 'rummy-state-v1';
 const SETTINGS_KEY = 'rummy-settings-v1';
 const BOT_DELAY_MS = 900;
 
-type SortMode = 'suit' | 'rank';
+/** A finger must move this far before a press on a card becomes a drag. */
+const DRAG_THRESHOLD_PX = 8;
 
 const root = document.querySelector<HTMLDivElement>('#app') as HTMLDivElement;
 
 let state: GameState = loadState() ?? newGame();
 let selected = new Set<string>();
-let sortMode: SortMode = 'suit';
 /** The latest thing that happened, shown above the hand. */
 let note = '';
 /** The card the human drew most recently, highlighted until the turn ends. */
 let newCardId: string | null = null;
 let showRules = false;
 let showMenu = false;
-let botLevel: BotLevel = loadLevel();
+const settings = loadSettings();
+let botLevel: BotLevel = settings.level;
+let sortMode: SortMode = settings.sortMode;
+/**
+ * The player's own order for their hand, set by dragging. Null means the hand
+ * is sorted automatically.
+ */
+let handOrder: string[] | null = settings.handOrder;
+/** A press on a hand card that may become, or has become, a drag. */
+let drag: {
+  id: string;
+  pointerId: number;
+  startX: number;
+  startY: number;
+  /** Where inside the card it was grabbed. */
+  grabX: number;
+  grabY: number;
+  /** Where the finger is now. */
+  x: number;
+  y: number;
+  ghost: HTMLElement | null;
+} | null = null;
+/** Clicks on hand cards are ignored until this time, so a drag does not also select. */
+let ignoreCardClicksUntil = 0;
+/** A redraw was asked for during a drag and is still owed. */
+let renderDeferred = false;
 /** The move suggested by the Hint button, until the player acts. */
 let hint: Action | null = null;
 /** What caused the next render, so it can be animated. */
@@ -67,19 +93,34 @@ function saveState(): void {
   }
 }
 
-function loadLevel(): BotLevel {
+interface Settings {
+  level: BotLevel;
+  sortMode: SortMode;
+  handOrder: string[] | null;
+}
+
+function loadSettings(): Settings {
+  const defaults: Settings = { level: 'medium', sortMode: 'suit', handOrder: null };
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null');
-    const level = (saved as { level?: unknown } | null)?.level;
-    return BOT_LEVELS.find((l) => l === level) ?? 'medium';
+    if (typeof saved !== 'object' || saved === null) return defaults;
+    const s = saved as Record<string, unknown>;
+    const order = s.handOrder;
+    return {
+      level: BOT_LEVELS.find((l) => l === s.level) ?? defaults.level,
+      sortMode: s.sortMode === 'rank' ? 'rank' : 'suit',
+      handOrder:
+        Array.isArray(order) && order.every((id) => typeof id === 'string') ? order : null,
+    };
   } catch {
-    return 'medium';
+    return defaults;
   }
 }
 
-function saveLevel(): void {
+function saveSettings(): void {
   try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ level: botLevel }));
+    const saved: Settings = { level: botLevel, sortMode, handOrder };
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(saved));
   } catch {
     // See saveState.
   }
@@ -221,6 +262,7 @@ function startNewGame(): void {
   note = '';
   hint = null;
   showMenu = false;
+  resetHandOrder();
   lastMove = { type: 'deal' };
   commit(newGame());
 }
@@ -228,10 +270,13 @@ function startNewGame(): void {
 // ---------- rendering ----------
 
 function sortedHand(): Card[] {
-  const suit = (c: Card) => SUITS.indexOf(c.suit);
-  return state.hands[HUMAN].slice().sort((a, b) =>
-    sortMode === 'suit' ? suit(a) - suit(b) || a.rank - b.rank : a.rank - b.rank || suit(a) - suit(b),
-  );
+  return arrangeHand(state.hands[HUMAN], handOrder, sortMode);
+}
+
+/** A new deal goes back to automatic sorting. */
+function resetHandOrder(): void {
+  handOrder = null;
+  saveSettings();
 }
 
 function cardHtml(
@@ -294,7 +339,9 @@ function renderHand(): string {
                 : fitsTable.has(card.id)
                   ? ', fits a meld on the table'
                   : '',
-              attrs: `data-act="card" data-id="${card.id}" ${canSelect ? '' : 'disabled'}`,
+              // Not the disabled attribute: a disabled button gets no pointer events,
+              // and cards can be dragged at any time.
+              attrs: `data-act="card" data-id="${card.id}" aria-disabled="${!canSelect}"`,
             });
           })
           .join('')}</div>`,
@@ -332,6 +379,8 @@ function renderOverlay(): string {
           <h2>How to play</h2>
           <ul class="rules">
             <li>On your turn, draw one card from the stock or the discard pile.</li>
+            <li>Drag a card onto another to rearrange your hand. <b>Sort</b> puts it back
+              in order.</li>
             <li>Tap cards in your hand to select them. A <b>set</b> is 3 or 4 cards of one rank.
               A <b>run</b> is 3 or more cards in a row in one suit. Aces are low.</li>
             <li>Tap <b>Meld</b> to put a selected set or run on the table.</li>
@@ -406,6 +455,12 @@ function renderOverlay(): string {
 }
 
 function render(): void {
+  // A redraw replaces every element, so it waits until a drag has ended.
+  if (drag?.ghost) {
+    renderDeferred = true;
+    return;
+  }
+  renderDeferred = false;
   const drawing = humanCanAct() && state.phase === 'draw';
   const playing = humanCanAct() && state.phase === 'play';
   const picked = selectedCards();
@@ -461,7 +516,8 @@ function render(): void {
     <section class="hand">${renderHand()}</section>
 
     <footer class="actions">
-      <button class="btn" data-act="sort" aria-label="Sort hand, now by ${sortMode}">Sort</button>
+      <button class="btn" data-act="sort"
+        aria-label="Sort hand, now ${handOrder ? 'in your own order' : `by ${sortMode}`}">Sort</button>
       <button class="btn" data-act="hint" ${humanCanAct() ? '' : 'disabled'}>Hint</button>
       <button class="btn primary" data-act="meld" ${canMeld ? '' : 'disabled'}>Meld</button>
       <button class="btn primary" data-act="discard" ${canDrop ? '' : 'disabled'}>Discard</button>
@@ -485,6 +541,8 @@ root.addEventListener('click', (event) => {
 
   switch (el.dataset.act) {
     case 'card': {
+      if (performance.now() < ignoreCardClicksUntil) break;
+      if (!humanCanAct() || state.phase !== 'play') break;
       const id = el.dataset.id as string;
       if (selected.has(id)) selected.delete(id);
       else selected.add(id);
@@ -513,7 +571,11 @@ root.addEventListener('click', (event) => {
       showHint();
       break;
     case 'sort':
-      sortMode = sortMode === 'suit' ? 'rank' : 'suit';
+      // After dragging, the first tap goes back to the current sort order.
+      // Otherwise it switches between sorting by suit and by rank.
+      if (handOrder) handOrder = null;
+      else sortMode = sortMode === 'suit' ? 'rank' : 'suit';
+      saveSettings();
       lastMove = { type: 'sort' };
       render();
       break;
@@ -530,6 +592,7 @@ root.addEventListener('click', (event) => {
       newCardId = null;
       note = '';
       hint = null;
+      resetHandOrder();
       lastMove = { type: 'deal' };
       commit(nextRound(state));
       break;
@@ -548,7 +611,7 @@ root.addEventListener('click', (event) => {
       const level = BOT_LEVELS.find((l) => l === el.dataset.level);
       if (level) {
         botLevel = level;
-        saveLevel();
+        saveSettings();
       }
       render();
       break;
@@ -557,5 +620,153 @@ root.addEventListener('click', (event) => {
 });
 
 saveState();
+// ---------- dragging cards to rearrange the hand ----------
+
+function dragLayer(): HTMLElement {
+  let el = document.getElementById('drag');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'drag';
+    el.setAttribute('aria-hidden', 'true');
+    document.body.append(el);
+  }
+  return el;
+}
+
+/**
+ * Puts the hand's existing card elements into a new order and slides them to
+ * their new places. The board is not redrawn during a drag, because replacing
+ * the element under the finger makes browsers lose track of the touch.
+ */
+function reorderHandInPlace(ids: readonly string[], draggedId: string): void {
+  const cards = new Map<string, HTMLElement>();
+  const before = new Map<string, DOMRect>();
+  for (const el of root.querySelectorAll<HTMLElement>('.hand-card')) {
+    const id = el.dataset.id as string;
+    cards.set(id, el);
+    before.set(id, el.getBoundingClientRect());
+  }
+  if (ids.length !== cards.size || !ids.every((id) => cards.has(id))) return;
+
+  // Rows keep their sizes; only which card sits where changes.
+  // The sizes are read first, because moving cards changes them as it goes.
+  const rows = [...root.querySelectorAll<HTMLElement>('.hand-row')];
+  const sizes = rows.map((row) => row.children.length);
+  let next = 0;
+  rows.forEach((row, r) => {
+    const size = sizes[r] as number;
+    const els = ids.slice(next, next + size).map((id) => cards.get(id) as HTMLElement);
+    next += size;
+    row.replaceChildren(...els);
+  });
+
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  for (const [id, el] of cards) {
+    if (id === draggedId || typeof el.animate !== 'function') continue;
+    const was = before.get(id) as DOMRect;
+    const now = el.getBoundingClientRect();
+    const dx = was.left - now.left;
+    const dy = was.top - now.top;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+    el.animate(
+      [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0, 0)' }],
+      { duration: SLIDE_MS, easing: 'ease-out', composite: 'add' },
+    );
+  }
+}
+
+const SLIDE_MS = 160;
+
+/** Moves the dragged card to the place of whichever card is under the finger. */
+function updateDragTarget(): void {
+  if (!drag?.ghost || !handOrder) return;
+  const under = document.elementFromPoint(drag.x, drag.y)?.closest<HTMLElement>('.hand-card');
+  const targetId = under?.dataset.id;
+  if (!under || !targetId || targetId === drag.id) return;
+  // A card that is still sliding to its new place is skipped for now.
+  // Otherwise it would pass back under the finger and swap straight back.
+  if (under.getAnimations().length > 0) {
+    window.setTimeout(updateDragTarget, SLIDE_MS);
+    return;
+  }
+  handOrder = moveCard(sortedHand().map((c) => c.id), drag.id, targetId);
+  reorderHandInPlace(handOrder, drag.id);
+}
+
+function endDrag(): void {
+  if (!drag) return;
+  const wasDragging = drag.ghost !== null;
+  drag.ghost?.remove();
+  const id = drag.id;
+  drag = null;
+  if (!wasDragging) return;
+  // The browser may still send a click for this press.
+  ignoreCardClicksUntil = performance.now() + 400;
+  saveSettings();
+  root.querySelector(`.hand-card[data-id="${id}"]`)?.classList.remove('dragging');
+  // Anything that happened meanwhile (the bot moving) is drawn now.
+  if (renderDeferred) render();
+}
+
+root.addEventListener('pointerdown', (event) => {
+  if (drag || (event.pointerType === 'mouse' && event.button !== 0)) return;
+  const card = (event.target as HTMLElement).closest<HTMLElement>('.hand-card');
+  const id = card?.dataset.id;
+  if (!card || !id) return;
+  const rect = card.getBoundingClientRect();
+  drag = {
+    id,
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    grabX: event.clientX - rect.left,
+    grabY: event.clientY - rect.top,
+    x: event.clientX,
+    y: event.clientY,
+    ghost: null,
+  };
+});
+
+window.addEventListener('pointermove', (event) => {
+  if (!drag || event.pointerId !== drag.pointerId) return;
+
+  if (!drag.ghost) {
+    const moved = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY);
+    if (moved < DRAG_THRESHOLD_PX) return;
+    const card = root.querySelector<HTMLElement>(`.hand-card[data-id="${drag.id}"]`);
+    if (!card) {
+      drag = null;
+      return;
+    }
+    // Start dragging: a copy of the card follows the finger.
+    const rect = card.getBoundingClientRect();
+    const ghost = card.cloneNode(true) as HTMLElement;
+    ghost.classList.remove('selected', 'new', 'in-meld', 'fits-table', 'hand-card');
+    for (const name of ['data-id', 'data-cid', 'data-act']) ghost.removeAttribute(name);
+    ghost.setAttribute('tabindex', '-1');
+    ghost.style.width = `${rect.width}px`;
+    ghost.style.height = `${rect.height}px`;
+    dragLayer().append(ghost);
+    drag.ghost = ghost;
+    card.classList.add('dragging');
+    // Freeze the order as it is shown now, so later draws go to the end.
+    handOrder = sortedHand().map((c) => c.id);
+  }
+
+  drag.ghost.style.transform =
+    `translate(${event.clientX - drag.grabX}px, ${event.clientY - drag.grabY}px) scale(1.08)`;
+
+  drag.x = event.clientX;
+  drag.y = event.clientY;
+  updateDragTarget();
+});
+
+window.addEventListener('pointerup', (event) => {
+  if (drag && event.pointerId === drag.pointerId) endDrag();
+});
+window.addEventListener('pointercancel', (event) => {
+  if (drag && event.pointerId === drag.pointerId) endDrag();
+});
+
 render();
 scheduleBot();
