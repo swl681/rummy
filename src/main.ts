@@ -21,6 +21,8 @@ import { classifyMeld, findMelds } from './game/melds';
 
 const HUMAN = 0;
 const BOT = 1;
+/** The bot's name. It contains "bot" so nobody takes it for a person. */
+const BOT_NAME = 'Botley';
 const STORAGE_KEY = 'rummy-state-v1';
 const SETTINGS_KEY = 'rummy-settings-v1';
 const BOT_DELAY_MS = 900;
@@ -180,17 +182,17 @@ function describeBotAction(action: Action, before: GameState): string {
       .join(' ');
   switch (action.type) {
     case 'drawStock':
-      return 'Bot drew from the stock.';
+      return `${BOT_NAME} drew from the stock.`;
     case 'drawDiscard': {
       const top = before.discard[before.discard.length - 1];
-      return `Bot took the ${top ? cardLabel(top) : 'top card'} from the discard pile.`;
+      return `${BOT_NAME} took the ${top ? cardLabel(top) : 'top card'} from the discard pile.`;
     }
     case 'meld':
-      return `Bot melded ${labels(action.cardIds)}.`;
+      return `${BOT_NAME} melded ${labels(action.cardIds)}.`;
     case 'layOff':
-      return `Bot laid off ${labels(action.cardIds)}.`;
+      return `${BOT_NAME} laid off ${labels(action.cardIds)}.`;
     case 'discard':
-      return `Bot discarded the ${labels([action.cardId])}.`;
+      return `${BOT_NAME} discarded the ${labels([action.cardId])}.`;
   }
 }
 
@@ -313,7 +315,7 @@ function cardHtml(
 
 function statusText(): string {
   if (state.phase === 'roundOver' || state.phase === 'gameOver') return '';
-  if (state.turn === BOT) return 'Bot is playing…';
+  if (state.turn === BOT) return `${BOT_NAME} is playing…`;
   if (state.phase === 'draw') {
     if (state.stock.length === 0) {
       return state.discard.length <= 1 || state.recycles >= MAX_RECYCLES
@@ -375,7 +377,7 @@ function renderMelds(): string {
     .map((meld, i) => {
       const target = playing && canLayOff(meld, picked);
       const hinted = target && hint?.type === 'layOff' && hint.meldIndex === i;
-      const owner = meld.owner === HUMAN ? 'You' : 'Bot';
+      const owner = meld.owner === HUMAN ? 'You' : BOT_NAME;
       return (
         `<button class="meld${target ? ' target' : ''}${hinted ? ' hinted' : ''}" data-act="table-meld" data-i="${i}" ` +
         `${target ? '' : 'disabled'} aria-label="${owner}: ${meld.cards.map(cardLabel).join(' ')}">` +
@@ -405,8 +407,8 @@ function renderOverlay(): string {
               means it fits a meld on the table. <b>Hint</b> suggests a move.</li>
             <li>Select one card and tap <b>Discard</b> to end your turn. You cannot discard
               a card you just took from the discard pile.</li>
-            <li>Empty your hand to win the round. You score the value of the cards the bot
-              still holds: aces 1, face cards 10, others their number.</li>
+            <li>Empty your hand to win the round. You score the value of the cards ${BOT_NAME},
+              the bot, still holds: aces 1, face cards 10, others their number.</li>
             <li>First to ${state.targetScore} points wins the game.</li>
           </ul>
           <button class="btn primary" data-act="close-rules">Close</button>
@@ -424,9 +426,9 @@ function renderOverlay(): string {
       <div class="overlay">
         <div class="dialog">
           <h2>Menu</h2>
-          <p class="label">Bot level</p>
+          <p class="label">${BOT_NAME} the bot plays at level</p>
           <div class="segments">${levels}</div>
-          <p class="label">The level applies from the bot's next move.</p>
+          <p class="label">The level applies from ${BOT_NAME}'s next move.</p>
           <div class="dialog-actions">
             <button class="btn" data-act="new-game">New game</button>
             <button class="btn primary" data-act="close-menu">Back to game</button>
@@ -445,15 +447,15 @@ function renderOverlay(): string {
     detail = 'The stock ran out. Nobody scores.';
   } else if (result.winner === HUMAN) {
     title = gameOver ? 'You win the game!' : 'You win the round!';
-    detail = `You score ${result.points} for the bot's cards.`;
+    detail = `You score ${result.points} for ${BOT_NAME}'s cards.`;
   } else {
-    title = gameOver ? 'Bot wins the game' : 'Bot wins the round';
-    detail = `Bot scores ${result.points} for your cards.`;
+    title = gameOver ? `${BOT_NAME} wins the game` : `${BOT_NAME} wins the round`;
+    detail = `${BOT_NAME} scores ${result.points} for your cards.`;
   }
   const botHand = state.hands[BOT];
   const botCards =
     botHand.length > 0
-      ? `<p class="label">Bot was holding (${handValue(botHand)} points)</p>
+      ? `<p class="label">${BOT_NAME} was holding (${handValue(botHand)} points)</p>
          <div class="reveal">${botHand.map((c) => cardHtml(c, { cls: 'small', fx: false })).join('')}</div>`
       : '';
   return `
@@ -462,7 +464,7 @@ function renderOverlay(): string {
         <h2>${title}</h2>
         <p>${detail}</p>
         ${botCards}
-        <p class="final-score">You ${state.scores[HUMAN]} · Bot ${state.scores[BOT]}</p>
+        <p class="final-score">You ${state.scores[HUMAN]} · ${BOT_NAME} ${state.scores[BOT]}</p>
         <button class="btn primary" data-act="${gameOver ? 'new-game' : 'next-round'}">
           ${gameOver ? 'New game' : 'Next round'}
         </button>
@@ -492,18 +494,19 @@ function render(): void {
     <header class="topbar">
       <div class="scores">
         <span class="score${state.turn === HUMAN ? ' active' : ''}">You <b>${state.scores[HUMAN]}</b></span>
-        <span class="score${state.turn === BOT ? ' active' : ''}">Bot <b>${state.scores[BOT]}</b></span>
+        <span class="score${state.turn === BOT ? ' active' : ''}">${BOT_NAME} <b>${state.scores[BOT]}</b></span>
       </div>
-      <span class="round">Round ${state.round}<span class="target"> · to ${state.targetScore}</span></span>
+      <span class="round" aria-label="Round ${state.round}, playing to ${state.targetScore}"><span
+        class="long">Round </span><span class="short">R</span>${state.round}<span class="target"> · to ${state.targetScore}</span></span>
       <div class="top-actions">
         <button class="icon-btn" data-act="rules" aria-label="How to play">?</button>
         <button class="icon-btn wide" data-act="menu">Menu</button>
       </div>
     </header>
 
-    <section class="bot-area" aria-label="Bot's hand: ${botCount} cards">
+    <section class="bot-area" aria-label="Hand of ${BOT_NAME} the bot: ${botCount} cards">
       <div class="bot-cards">${'<span class="card back mini"></span>'.repeat(botCount)}</div>
-      <span class="bot-count">Bot (${botLevel}) · ${botCount} card${botCount === 1 ? '' : 's'}</span>
+      <span class="bot-count"><span aria-hidden="true">🤖</span> ${BOT_NAME} (${botLevel}) · ${botCount}<span class="unit"> card${botCount === 1 ? '' : 's'}</span></span>
     </section>
 
     <section class="table">${renderMelds()}</section>

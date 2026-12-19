@@ -1,7 +1,7 @@
 # Rummy
 
-A basic rummy game for one player against a bot, built as a web app for
-phones.
+A basic rummy game for one player against a bot called Botley, built as a web
+app for phones.
 
 ## Play
 

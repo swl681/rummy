@@ -76,9 +76,25 @@ button {
 }
 
 .round {
+  /* Takes the space the scores and buttons leave, and is cut short before
+     it can push the Menu button off the screen. */
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
   opacity: 0.8;
   font-size: 12px;
   white-space: nowrap;
+}
+
+.round .short {
+  display: none;
+}
+
+.scores,
+.top-actions {
+  flex: none;
 }
 
 .top-actions {
@@ -499,8 +515,14 @@ button {
     font-size: 22px;
   }
 
-  .round .target {
+  .round .target,
+  .round .long,
+  .bot-count .unit {
     display: none;
+  }
+
+  .round .short {
+    display: inline;
   }
 }
 
