@@ -490,6 +490,11 @@ button {
 .dialog-actions {
   display: flex;
   gap: 8px;
+  margin-bottom: 8px;
+}
+
+.dialog-actions:last-child {
+  margin-bottom: 0;
 }
 
 /* Short screens: shrink the cards a little so everything fits. */
@@ -614,4 +619,93 @@ button {
   transform-origin: 0 0;
   box-shadow: 0 10px 20px rgba(0, 0, 0, 0.45);
   will-change: transform;
+}
+
+/* ---------- home screen ---------- */
+
+#app.home {
+  gap: 16px;
+  overflow-y: auto;
+}
+
+.home-head {
+  padding: 18px 4px 0;
+  text-align: center;
+}
+
+.home-head h1 {
+  margin: 0 0 6px;
+  font-size: 30px;
+}
+
+.home-head p {
+  margin: 0;
+  font-size: 14px;
+  opacity: 0.85;
+}
+
+.home-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.home-game {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.25);
+  text-align: left;
+}
+
+.home-game:active {
+  filter: brightness(0.85);
+}
+
+.home-suit {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 74px;
+  border-radius: 7px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 34px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+.home-suit.red {
+  color: var(--red);
+}
+
+.home-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.home-title {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.home-blurb {
+  font-size: 14px;
+  line-height: 1.35;
+  opacity: 0.9;
+}
+
+.home-saved {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: #1f2937;
+  font-size: 12px;
+  font-weight: 600;
 }

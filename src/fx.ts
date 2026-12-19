@@ -21,7 +21,7 @@ export type Move =
   | { type: 'sort' }
   | null;
 
-interface Box {
+export interface Box {
   left: number;
   top: number;
   width: number;
@@ -41,11 +41,11 @@ const DURATION_MS = 320;
 const DEAL_STAGGER_MS = 35;
 const EASING = 'cubic-bezier(0.2, 0.7, 0.3, 1)';
 
-function reducedMotion(): boolean {
+export function reducedMotion(): boolean {
   return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 }
 
-function layer(): HTMLElement {
+export function layer(): HTMLElement {
   let el = document.getElementById('fx');
   if (!el) {
     el = document.createElement('div');
@@ -56,7 +56,7 @@ function layer(): HTMLElement {
   return el;
 }
 
-function box(el: Element | null): Box | null {
+export function box(el: Element | null): Box | null {
   if (!el) return null;
   const r = el.getBoundingClientRect();
   return { left: r.left, top: r.top, width: r.width, height: r.height };
@@ -101,7 +101,7 @@ export function snapshotCards(root: HTMLElement): Snapshot {
 }
 
 /** A copy of a card that can live in the animation layer. */
-function copyOf(el: HTMLElement): HTMLElement {
+export function copyOf(el: HTMLElement): HTMLElement {
   const copy = el.cloneNode(true) as HTMLElement;
   copy.classList.remove('selected', 'new', 'in-meld', 'fits-table', 'hand-card');
   copy.removeAttribute('data-cid');
@@ -124,7 +124,7 @@ function transformFor(target: Box, base: Box): string {
  * Flies `node` from one box to another. The node is laid out at `base` (the
  * box where it has its natural size) and moved with transforms only.
  */
-function fly(
+export function fly(
   node: HTMLElement,
   base: Box,
   from: Box,
