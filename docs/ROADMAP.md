@@ -21,8 +21,9 @@ Status: **Done**, **In progress**, or **Planned**.
 | 11 | Landscape and tablet layout | The layout is portrait only. | M | Planned |
 | 12 | Accessibility | Four-colour suits, larger cards, and full screen reader announcements. | S | Planned |
 | 13 | Browser tests in the repository | A scripted play-through in a real browser, run in CI, to protect the UI from regressions. | S | Planned |
-| 14 | More opponents or other variants | Two or three bots, or Gin Rummy as a second mode. | L | Planned |
+| 14 | More opponents or other rummy variants | Two or three bots at rummy, or Gin Rummy as another mode. | L | Planned |
 | 15 | Online play against another person | Needs a server, so hosting would have to change. | L | Planned |
+| 16 | Home screen and a second game, Euchre | A list of games one level above the game, and Euchre with a bot partner against two bot opponents. | L | Done |
 
 ## Notes on finished items
 
@@ -55,3 +56,11 @@ asks for reduced motion.
 - During a drag the cards are moved in place and the board is not redrawn,
   because replacing the element under the finger makes browsers lose the
   touch (`src/main.ts`, `src/hand-order.ts`).
+
+### 16. Home screen and Euchre
+- The app opens on the game played last, or on the list of games the first
+  time. Switching games reloads the page, so each game owns the page while it
+  runs and keeps its own saved state.
+- Euchre rules, structure and tests are described in [EUCHRE.md](EUCHRE.md).
+- Not yet in Euchre: bot levels, hints, undo, and the house rules (farmer's
+  hand, no-trump, joker).
