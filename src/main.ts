@@ -30,7 +30,8 @@ const DRAG_THRESHOLD_PX = 8;
 
 const root = document.querySelector<HTMLDivElement>('#app') as HTMLDivElement;
 
-let state: GameState = loadState() ?? newGame();
+const savedState = loadState();
+let state: GameState = savedState ?? newGame();
 let selected = new Set<string>();
 /** The latest thing that happened, shown above the hand. */
 let note = '';
@@ -60,10 +61,11 @@ let drag: {
   y: number;
   ghost: HTMLElement | null;
 } | null = null;
-/** Clicks on hand cards are ignored until this time, so a drag does not also select. */
+/**
+ * Clicks on hand cards are ignored until this time: a press has just been
+ * handled as a tap or a drag, and the browser may send a click for it too.
+ */
 let ignoreCardClicksUntil = 0;
-/** A redraw was asked for during a drag and is still owed. */
-let renderDeferred = false;
 /** The move suggested by the Hint button, until the player acts. */
 let hint: Action | null = null;
 /** What caused the next render, so it can be animated. */
@@ -139,6 +141,7 @@ function selectedCards(): Card[] {
 function commit(next: GameState): void {
   state = next;
   saveState();
+  pruneHandOrder();
   render();
   scheduleBot();
 }
@@ -271,6 +274,19 @@ function startNewGame(): void {
 
 function sortedHand(): Card[] {
   return arrangeHand(state.hands[HUMAN], handOrder, sortMode);
+}
+
+/**
+ * Drops cards that have left the hand from the saved order, so a card that
+ * comes back later joins at the end like any other drawn card.
+ */
+function pruneHandOrder(): void {
+  if (!handOrder) return;
+  const held = new Set(state.hands[HUMAN].map((c) => c.id));
+  const kept = handOrder.filter((id, i, all) => held.has(id) && all.indexOf(id) === i);
+  if (kept.length === handOrder.length) return;
+  handOrder = kept.length > 0 ? kept : null;
+  saveSettings();
 }
 
 /** A new deal goes back to automatic sorting. */
@@ -455,12 +471,9 @@ function renderOverlay(): string {
 }
 
 function render(): void {
-  // A redraw replaces every element, so it waits until a drag has ended.
-  if (drag?.ghost) {
-    renderDeferred = true;
-    return;
-  }
-  renderDeferred = false;
+  // A redraw replaces every element, so it waits until a drag has ended;
+  // endDrag always redraws.
+  if (drag?.ghost) return;
   const drawing = humanCanAct() && state.phase === 'draw';
   const playing = humanCanAct() && state.phase === 'play';
   const picked = selectedCards();
@@ -534,23 +547,27 @@ function render(): void {
 
 // ---------- events ----------
 
+/** Selects or deselects a hand card, when the player may. */
+function toggleCard(id: string): void {
+  if (!humanCanAct() || state.phase !== 'play') return;
+  if (selected.has(id)) selected.delete(id);
+  else selected.add(id);
+  if (hint) note = '';
+  hint = null;
+  render();
+}
+
 root.addEventListener('click', (event) => {
   const el = (event.target as HTMLElement).closest<HTMLElement>('[data-act]');
   if (!el || (el as HTMLButtonElement).disabled) return;
   const picked = selectedCards();
 
   switch (el.dataset.act) {
-    case 'card': {
-      if (performance.now() < ignoreCardClicksUntil) break;
-      if (!humanCanAct() || state.phase !== 'play') break;
-      const id = el.dataset.id as string;
-      if (selected.has(id)) selected.delete(id);
-      else selected.add(id);
-      if (hint) note = '';
-      hint = null;
-      render();
+    case 'card':
+      // Taps by finger or mouse are handled on pointerup, below. This is for
+      // clicks that come without a press: the keyboard and assistive tools.
+      if (performance.now() >= ignoreCardClicksUntil) toggleCard(el.dataset.id as string);
       break;
-    }
     case 'stock':
       humanAct({ type: 'drawStock' });
       break;
@@ -619,7 +636,11 @@ root.addEventListener('click', (event) => {
   }
 });
 
+// A saved hand order belongs to the saved game; without one it is dropped.
+if (savedState) pruneHandOrder();
+else resetHandOrder();
 saveState();
+
 // ---------- dragging cards to rearrange the hand ----------
 
 function dragLayer(): HTMLElement {
@@ -697,19 +718,23 @@ function endDrag(): void {
   if (!drag) return;
   const wasDragging = drag.ghost !== null;
   drag.ghost?.remove();
-  const id = drag.id;
   drag = null;
   if (!wasDragging) return;
-  // The browser may still send a click for this press.
   ignoreCardClicksUntil = performance.now() + 400;
   saveSettings();
-  root.querySelector(`.hand-card[data-id="${id}"]`)?.classList.remove('dragging');
-  // Anything that happened meanwhile (the bot moving) is drawn now.
-  if (renderDeferred) render();
+  // Redraw: this shows anything that happened meanwhile (the bot moving) and
+  // brings the Sort button's label up to date.
+  render();
 }
 
 root.addEventListener('pointerdown', (event) => {
-  if (drag || (event.pointerType === 'mouse' && event.button !== 0)) return;
+  if (event.pointerType === 'mouse' && event.button !== 0) return;
+  if (drag) {
+    // A second finger is ignored. A new primary pointer means the end of the
+    // last press was never reported, so that drag is closed first.
+    if (!event.isPrimary) return;
+    endDrag();
+  }
   const card = (event.target as HTMLElement).closest<HTMLElement>('.hand-card');
   const id = card?.dataset.id;
   if (!card || !id) return;
@@ -729,6 +754,11 @@ root.addEventListener('pointerdown', (event) => {
 
 window.addEventListener('pointermove', (event) => {
   if (!drag || event.pointerId !== drag.pointerId) return;
+  // The mouse button was released somewhere that did not report it.
+  if (event.pointerType === 'mouse' && event.buttons === 0) {
+    endDrag();
+    return;
+  }
 
   if (!drag.ghost) {
     const moved = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY);
@@ -744,6 +774,8 @@ window.addEventListener('pointermove', (event) => {
     ghost.classList.remove('selected', 'new', 'in-meld', 'fits-table', 'hand-card');
     for (const name of ['data-id', 'data-cid', 'data-act']) ghost.removeAttribute(name);
     ghost.setAttribute('tabindex', '-1');
+    // The card may be transparent while an animation flies its copy in.
+    ghost.style.opacity = '';
     ghost.style.width = `${rect.width}px`;
     ghost.style.height = `${rect.height}px`;
     dragLayer().append(ghost);
@@ -762,10 +794,26 @@ window.addEventListener('pointermove', (event) => {
 });
 
 window.addEventListener('pointerup', (event) => {
-  if (drag && event.pointerId === drag.pointerId) endDrag();
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  if (drag.ghost) {
+    endDrag();
+    return;
+  }
+  // The press never became a drag, so it is a tap. It is handled here and
+  // not on the click, because browsers can withhold the click from a tap
+  // that closely follows a moving touch.
+  const id = drag.id;
+  drag = null;
+  ignoreCardClicksUntil = performance.now() + 400;
+  toggleCard(id);
 });
 window.addEventListener('pointercancel', (event) => {
   if (drag && event.pointerId === drag.pointerId) endDrag();
+});
+// Leaving the page can swallow the end of a press, so a drag ends with it.
+window.addEventListener('blur', endDrag);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) endDrag();
 });
 
 render();
