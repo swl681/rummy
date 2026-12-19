@@ -135,6 +135,9 @@ function announce(action: Action, seat: Seat, before: EuchreState): void {
 function statusText(): string {
   if (showing) return subject(showing.winner, 'take', 'takes') + ' the trick.';
   if (state.phase === 'handOver' || state.phase === 'gameOver') return '';
+  if (sittingOut(state) === HUMAN && state.phase !== 'discard') {
+    return `Botley is playing alone, so you sit out this hand. ${NAMES[state.turn]} to play…`;
+  }
   if (state.turn !== HUMAN) {
     if (state.phase === 'discard') return `${NAMES[state.turn]} is choosing a discard…`;
     return `${NAMES[state.turn]} is ${state.phase === 'play' ? 'playing' : 'thinking'}…`;
@@ -285,7 +288,7 @@ function renderSeat(seat: Seat): string {
   const backs = out ? '' : '<span class="card back mini"></span>'.repeat(count);
   return `
     <div class="seat ${SIDE[seat]}${active ? ' active' : ''}${out ? ' out' : ''}" data-seat="${seat}"
-      aria-label="${NAMES[seat]} the bot, ${out ? 'sitting out' : `${count} cards`}">
+      aria-label="${NAMES[seat]} the bot, ${out ? 'sitting out' : `${count} card${count === 1 ? '' : 's'}`}">
       <span class="seat-name"><span aria-hidden="true">🤖</span> ${NAMES[seat]}</span>
       <span class="seat-cards">${out ? 'sits out' : backs}${seatBadges(seat)}</span>
       ${said ? `<span class="says">${said}</span>` : ''}
@@ -315,7 +318,7 @@ function renderCentre(): string {
   if (state.trump) {
     const red = state.trump === 'H' || state.trump === 'D' ? ' red' : '';
     return `<div class="centre trump" aria-label="Trump is ${SUIT_NAMES[state.trump]}">
-      <span class="centre-label">Trump</span>
+      <span class="centre-label">${state.alone && state.maker !== null ? `${NAMES[state.maker]} alone` : 'Trump'}</span>
       <span class="trump-suit${red}">${SUIT_SYMBOLS[state.trump]}</span>
       <span class="centre-label">Tricks ${state.tricksWon[0]} · ${state.tricksWon[1]}</span></div>`;
   }
@@ -324,13 +327,14 @@ function renderCentre(): string {
 
 function renderHand(): string {
   const mine = humanCanAct();
+  const out = sittingOut(state) === HUMAN;
   const legal = new Set(
     mine && state.phase === 'play' ? legalPlays(state, HUMAN).map((c) => c.id) : [],
   );
   return sortedHand()
     .map((card) => {
       const usable = mine && (state.phase === 'discard' || legal.has(card.id));
-      const dim = mine && state.phase === 'play' && !legal.has(card.id);
+      const dim = out || (mine && state.phase === 'play' && !legal.has(card.id));
       const trump = state.trump && effectiveSuit(card, state.trump) === state.trump;
       return cardHtml(card, {
         tag: 'button',
@@ -467,7 +471,7 @@ function render(): void {
     </p>
 
     <section class="e-you${myTurn ? ' active' : ''}" data-seat="0">
-      <span class="seat-name">You${seatBadges(HUMAN)}${says[HUMAN] ? `<span class="says">${says[HUMAN]}</span>` : ''}</span>
+      <span class="seat-name">You${sittingOut(state) === HUMAN ? ' · sitting out' : ''}${seatBadges(HUMAN)}${says[HUMAN] ? `<span class="says">${says[HUMAN]}</span>` : ''}</span>
       <div class="e-hand">${renderHand()}</div>
     </section>
 

@@ -1,9 +1,9 @@
 /**
  * Which game the app is showing.
  *
- * Each game is a module that takes over the page when it loads, so switching
- * games stores the choice and reloads the page. The app opens on the game
- * that was played last; with none chosen it shows the home screen.
+ * Each game is a module that takes over the page when it loads. The app opens
+ * on the game that was played last; with none chosen it shows the home
+ * screen. Leaving a game for the home screen reloads the page.
  */
 
 export type GameId = 'rummy' | 'euchre';
@@ -29,22 +29,17 @@ export function currentGame(): GameId | null {
   }
 }
 
-function store(game: GameId | null): void {
+/** Remembers the game to open next time. Storage can be unavailable; that is not an error. */
+export function rememberGame(game: GameId | null): void {
   try {
     localStorage.setItem(APP_KEY, JSON.stringify({ game }));
   } catch {
-    // Storage can be unavailable. The choice then lasts only for this page.
+    // Without storage the app simply opens on the home screen each time.
   }
-}
-
-/** Opens a game. */
-export function openGame(game: GameId): void {
-  store(game);
-  window.location.reload();
 }
 
 /** Leaves the current game for the home screen. The game's own state is kept. */
 export function goHome(): void {
-  store(null);
+  rememberGame(null);
   window.location.reload();
 }

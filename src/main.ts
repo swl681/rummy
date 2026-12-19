@@ -1,5 +1,5 @@
 import './style.css';
-import { currentGame, openGame, type GameId } from './app';
+import { currentGame, rememberGame, type GameId } from './app';
 
 const HOME_GAMES: { id: GameId; title: string; blurb: string; saveKey: string; suit: string }[] = [
   {
@@ -18,12 +18,29 @@ const HOME_GAMES: { id: GameId; title: string; blurb: string; saveKey: string; s
   },
 ];
 
-function hasSave(key: string): boolean {
+/** Says whether a game is saved under the key and is not yet finished. */
+function inProgress(key: string): boolean {
   try {
-    return localStorage.getItem(key) !== null;
+    const raw = localStorage.getItem(key);
+    if (raw === null) return false;
+    return (JSON.parse(raw) as { phase?: unknown } | null)?.phase !== 'gameOver';
   } catch {
     return false;
   }
+}
+
+/** Loads a game's module, which draws itself into #app. */
+function load(game: GameId, root: HTMLElement): void {
+  const loading = game === 'rummy' ? import('./rummy') : import('./euchre');
+  loading.catch(() => {
+    root.innerHTML = `
+      <div class="home-head">
+        <h1>Card Games</h1>
+        <p>The game could not be loaded. Check your connection and try again.</p>
+      </div>
+      <button class="btn primary" id="retry">Try again</button>`;
+    root.querySelector('#retry')?.addEventListener('click', () => window.location.reload());
+  });
 }
 
 function showHome(root: HTMLElement): void {
@@ -41,21 +58,31 @@ function showHome(root: HTMLElement): void {
           <span class="home-text">
             <span class="home-title">${game.title}</span>
             <span class="home-blurb">${game.blurb}</span>
-            ${hasSave(game.saveKey) ? '<span class="home-saved">Game in progress</span>' : ''}
+            ${inProgress(game.saveKey) ? '<span class="home-saved">Game in progress</span>' : ''}
           </span>
         </button>`,
       ).join('')}
     </main>`;
-  root.addEventListener('click', (event) => {
-    const id = (event.target as HTMLElement).closest<HTMLElement>('[data-game]')?.dataset.game;
-    const game = HOME_GAMES.find((g) => g.id === id);
-    if (game) openGame(game.id);
-  });
+  // The listener is removed when a game opens, because the game then owns #app.
+  const listening = new AbortController();
+  root.addEventListener(
+    'click',
+    (event) => {
+      const id = (event.target as HTMLElement).closest<HTMLElement>('[data-game]')?.dataset.game;
+      const game = HOME_GAMES.find((g) => g.id === id);
+      if (!game) return;
+      // The game opens in place, so it works even when the choice cannot be stored.
+      rememberGame(game.id);
+      listening.abort();
+      root.classList.remove('home');
+      root.innerHTML = '';
+      load(game.id, root);
+    },
+    { signal: listening.signal },
+  );
 }
 
 const root = document.querySelector<HTMLElement>('#app') as HTMLElement;
 const game = currentGame();
-// Each game module draws itself into #app when it loads.
-if (game === 'rummy') void import('./rummy');
-else if (game === 'euchre') void import('./euchre');
+if (game) load(game, root);
 else showHome(root);

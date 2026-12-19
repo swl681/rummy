@@ -422,6 +422,57 @@ describe('saved games', () => {
     s = good();
     s.target = '<i>10</i>';
     bad.push(s);
+    s = good();
+    s.trump = 'H'; // trump without a maker
+    bad.push(s);
+    s = good();
+    s.turnedDown = s.buried.pop();
+    bad.push(s);
+    s = good();
+    s.buried.push(s.hands[0].pop()); // a short hand during the bidding
+    bad.push(s);
+    s = good();
+    s.pickedUp = 'ZZ';
+    bad.push(s);
+    s = good();
+    s.scores = [0, 9999];
+    bad.push(s);
+    s = good();
+    s.tricksWon = [2, 0]; // no tricks have been played
+    bad.push(s);
+    for (const value of bad) expect(isEuchreState(value)).toBe(false);
+  });
+
+  it('checks every part of a finished hand that the screen shows', () => {
+    const rng = seeded(4);
+    let state = newEuchre(rng);
+    while (state.phase !== 'handOver' && state.phase !== 'gameOver') {
+      state = applyAction(state, euchreBotAction(state, rng));
+    }
+    const good = () => JSON.parse(JSON.stringify(state)) as Record<string, any>;
+    expect(isEuchreState(good())).toBe(true);
+    const bad: unknown[] = [];
+    let s = good();
+    s.result.tricks = ['<img src=x onerror=alert(1)>', 0];
+    bad.push(s);
+    s = good();
+    delete s.result.tricks;
+    bad.push(s);
+    s = good();
+    s.result.makers = 2;
+    bad.push(s);
+    s = good();
+    s.result.points = '<b>2</b>';
+    bad.push(s);
+    s = good();
+    s.result.euchred = 'yes';
+    bad.push(s);
+    s = good();
+    s.result = null;
+    bad.push(s);
+    s = good();
+    s.completed.pop();
+    bad.push(s);
     for (const value of bad) expect(isEuchreState(value)).toBe(false);
   });
 });

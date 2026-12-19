@@ -490,22 +490,57 @@ export function isEuchreState(value: unknown): value is EuchreState {
     if (b.type === 'call' ? !isSuit(b.suit) : b.type !== 'pass' && b.type !== 'orderUp') return false;
   }
 
+  const hs = hands as Card[][];
   const made = s.trump !== null && s.maker !== null;
-  const turnHand = (hands as unknown[][])[s.turn] as unknown[];
+  const unmade = s.trump === null && s.maker === null && s.alone === false;
+  if (!made && !unmade) return false;
+  const out = made && s.alone ? partnerOf(s.maker as Seat) : null;
+
+  // The record of tricks must agree with the counts and with the hands.
+  const done = s.completed as Trick[];
+  const won = s.tricksWon as number[];
+  if (done.length > TRICKS_PER_HAND || (won[0] as number) + (won[1] as number) !== done.length) {
+    return false;
+  }
+  if ((s.scores as number[]).some((score) => score > (s.target as number) + 4)) return false;
+  if (s.pickedUp !== null && !hs[s.dealer]?.some((card) => card.id === s.pickedUp)) return false;
+
+  const live = s.phase === 'bid1' || s.phase === 'bid2' || s.phase === 'discard' || s.phase === 'play';
+  if (live && (s.result !== null || s.turn === out)) return false;
+  const full = (seat: Seat) => (hs[seat] as Card[]).length === HAND_SIZE;
+
   switch (s.phase) {
     case 'bid1':
-      return s.upcard !== null && !made && s.result === null;
+      return unmade && s.upcard !== null && s.turnedDown === null && done.length === 0 && SEATS.every(full);
     case 'bid2':
-      return s.upcard === null && s.turnedDown !== null && !made && s.result === null;
+      return unmade && s.upcard === null && s.turnedDown !== null && done.length === 0 && SEATS.every(full);
     case 'discard':
-      return made && s.turn === s.dealer && turnHand.length === HAND_SIZE + 1 && s.result === null;
+      return (
+        made &&
+        s.turn === s.dealer &&
+        s.pickedUp !== null &&
+        (hs[s.dealer] as Card[]).length === HAND_SIZE + 1
+      );
     case 'play':
-      return made && s.upcard === null && turnHand.length > 0 && s.result === null;
+      return made && s.upcard === null && (hs[s.turn] as Card[]).length > 0;
     case 'handOver':
     case 'gameOver': {
-      if (!made || typeof s.result !== 'object' || s.result === null) return false;
+      if (!made || done.length !== TRICKS_PER_HAND) return false;
+      if (typeof s.result !== 'object' || s.result === null) return false;
       const r = s.result as Record<string, unknown>;
-      return (r.winner === 0 || r.winner === 1) && isCount(r.points);
+      const tricks = r.tricks;
+      return (
+        (r.winner === 0 || r.winner === 1) &&
+        (r.makers === 0 || r.makers === 1) &&
+        isCount(r.points) &&
+        r.points <= 4 &&
+        typeof r.euchred === 'boolean' &&
+        typeof r.alone === 'boolean' &&
+        Array.isArray(tricks) &&
+        tricks.length === 2 &&
+        tricks.every(isCount) &&
+        (tricks[0] as number) + (tricks[1] as number) === TRICKS_PER_HAND
+      );
     }
     default:
       return false;
