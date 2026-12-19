@@ -33,6 +33,44 @@ a bot partner against two bot opponents.
   they are euchred and the other side scores 2. First side to 10 wins.
 - No house rules (no farmer's hand, no-trump or joker) in this version.
 
+## Bot
+
+One bot plays seats 1, 2 and 3. It decides from the `EuchreView` alone, so it
+knows only what a player at the table could know, and the same view always
+gives the same action.
+
+- **Bidding.** A hand is rated as the tricks it should take with a given
+  trump: each trump by rank, a bonus for three or more trumps, off-suit aces
+  and guarded kings, and a little for each void. In the first round the
+  turned card counts in full for the dealer (after the best discard), partly
+  for the dealer's partner and against the dealer's opponents. The bot orders
+  up or names its best suit when the rating passes a threshold that depends
+  on its seat, and passes otherwise. Stuck as dealer, it names its best suit.
+- **Going alone.** Only with a rating above 4.2 tricks, such as both bowers
+  with the ace and king of trump and an off-suit ace.
+- **Discard.** The card whose loss leaves the best-rated hand. That keeps
+  trumps and aces and makes a void where it can.
+- **Play.** The bot tracks the cards played and the suits each player has
+  failed to follow. On the makers' side it leads its top trump to draw
+  trumps. Otherwise it leads off-suit winners that are likely to go round,
+  then something low and safe. It plays low under a partner whose card
+  should hold, wins as cheaply as it can when the opponents are winning,
+  ruffs when void, and otherwise throws away its least useful card.
+
+Measured over games with seeds 1 to 1000, in both seatings (2000 games per
+opponent):
+
+| Opponent | Bot's side wins |
+| --- | --- |
+| Random legal play (passes 75% of the time, never alone) | 99.3% |
+| Simple baseline (bids on three trumps, plays high to win, else low) | 89.3% |
+
+With four bots at the table (seeds 1 to 1000, 11,636 hands): 84.4% of hands
+are ordered up in the first round, 15.3% are named in the second and 0.3%
+are stuck on the dealer. The makers are euchred in 15.9% of hands. Someone
+goes alone in 3.7% of hands and takes all five tricks in 68% of those. One
+decision takes about 0.004 ms.
+
 ## Structure
 
 - `src/main.ts`: the app shell. It shows the home screen or loads the game
