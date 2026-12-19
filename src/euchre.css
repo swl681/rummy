@@ -1,0 +1,293 @@
+/* Euchre table. Shared pieces (cards, top bar, buttons, dialogs) are in style.css. */
+
+.e-table {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 250px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.18);
+}
+
+/* ---------- seats ---------- */
+
+.seat {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: 46%;
+  font-size: 12px;
+}
+
+.seat.north {
+  /* A single row, to leave the height for the cards on the table. */
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  max-width: 96%;
+}
+
+.seat.west {
+  left: 6px;
+  top: 18%;
+  align-items: flex-start;
+}
+
+.seat.east {
+  right: 6px;
+  top: 18%;
+  align-items: flex-end;
+}
+
+.seat-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1.5px solid transparent;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.3);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.seat.active .seat-name,
+.e-you.active .seat-name {
+  border-color: var(--gold);
+}
+
+.seat.out {
+  opacity: 0.55;
+}
+
+.seat-cards {
+  display: flex;
+  min-height: 28px;
+  align-items: center;
+  font-size: 11px;
+  opacity: 0.9;
+}
+
+.seat-cards .card + .card {
+  margin-left: -12px;
+}
+
+.seat-cards .chip {
+  margin-left: 4px;
+}
+
+.seat.east .seat-cards {
+  flex-direction: row-reverse;
+}
+
+.seat.east .seat-cards .card + .card {
+  margin-left: 0;
+  margin-right: -12px;
+}
+
+.seat.east .seat-cards .chip {
+  margin-left: 0;
+  margin-right: 4px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.chip.maker {
+  font-size: 13px;
+}
+
+.chip.red {
+  color: var(--red);
+}
+
+.says {
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* ---------- the trick and the middle of the table ---------- */
+
+.slot {
+  position: absolute;
+  width: var(--card-w);
+  height: var(--card-h);
+  border-radius: 7px;
+}
+
+.slot.north {
+  top: 42px;
+  left: calc(50% - var(--card-w) / 2);
+}
+
+.slot.south {
+  bottom: 6px;
+  left: calc(50% - var(--card-w) / 2);
+}
+
+.slot.west {
+  left: 13%;
+  top: calc(50% + 14px);
+}
+
+.slot.east {
+  right: 13%;
+  top: calc(50% + 14px);
+}
+
+.slot.winner .card {
+  box-shadow: 0 0 0 3px var(--gold), 0 4px 8px rgba(0, 0, 0, 0.4);
+}
+
+.centre {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 28px);
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  text-align: center;
+}
+
+.centre.trump {
+  /* Sits between the north and south cards of the trick. */
+  top: calc(50% + 34px);
+  gap: 0;
+}
+
+.centre-label {
+  font-size: 11px;
+  opacity: 0.85;
+  white-space: nowrap;
+}
+
+.trump-suit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--ink);
+  font-size: 24px;
+  line-height: 1;
+}
+
+.trump-suit.red {
+  color: var(--red);
+}
+
+/* ---------- the player's own area ---------- */
+
+.e-you {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.e-you .seat-name {
+  font-size: 12px;
+}
+
+.e-hand {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  min-height: var(--card-h);
+}
+
+.e-card {
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+
+.e-card.usable {
+  transform: translateY(-6px);
+  box-shadow: 0 0 0 2px var(--gold), 0 3px 6px rgba(0, 0, 0, 0.4);
+}
+
+.e-card.dim {
+  opacity: 0.45;
+}
+
+.e-card.is-trump::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: -5px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--gold);
+}
+
+/* ---------- bidding buttons ---------- */
+
+.e-actions {
+  min-height: 48px;
+}
+
+.e-actions .btn.suit {
+  flex: 0 0 52px;
+  border-color: #fff;
+  background: #fff;
+  color: var(--ink);
+  font-size: 26px;
+}
+
+.e-actions .btn.suit.red {
+  color: var(--red);
+}
+
+.e-actions .btn.toggle.on {
+  border-color: var(--gold);
+  background: rgba(250, 204, 21, 0.25);
+  color: var(--gold);
+}
+
+.e-actions .btn.toggle.on::before {
+  content: '✓ ';
+}
+
+@media (max-width: 350px) {
+  .e-actions .btn.suit {
+    flex-basis: 44px;
+  }
+
+  .slot.west {
+    left: 9%;
+  }
+
+  .slot.east {
+    right: 9%;
+  }
+}
+
+@media (max-height: 620px) {
+  .e-table {
+    min-height: 228px;
+  }
+
+}
